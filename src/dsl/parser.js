@@ -134,6 +134,46 @@ if(typeof require === 'function' && typeof module === 'object') {
     /** @param {Object} node @return {Boolean} true for a template that still needs evaluating */
     const isInterpolated = (node) => (NodeType.TemplateLiteral === node?.type && node.expressions.length > 0);
 
+    /** What a `<-` value may be built from: values written out in full. */
+    const STATIC_NODES = new Set([NodeType.Literal, NodeType.Duration, NodeType.OrdinalIndex, NodeType.Wildcard]);
+
+    /** Finds the first part of a `<-` value that would have to be worked out at run time.
+     * Static: strings, numbers, durations, ordinals, `true`/`false`, the presence words, a
+     * template with no `${ }`, a sign on a number, and lists or ranges of those.
+     * @param {Object} node
+     * @return {?{ node: Object, what: String }} the offending part, or `null` when static
+     */
+    const findComputed = (node) => {
+        if(STATIC_NODES.has(node.type))
+            return null;
+
+        if(NodeType.TemplateLiteral === node.type)
+            return (node.expressions.length ? { node, what: 'A template with `${ }`' } : null);
+
+        if(NodeType.UnaryExpression === node.type && '-' === node.operator && NodeType.Literal === node.argument.type && 'number' === typeof node.argument.value)
+            return null;
+
+        if(NodeType.ListExpression === node.type)
+            return node.items.map(findComputed).find(Boolean) ?? null;
+
+        if(NodeType.RangeExpression === node.type)
+            return findComputed(node.start) ?? findComputed(node.end);
+
+        const WHAT = {
+            [NodeType.Identifier]: 'A name',
+            [NodeType.Selector]: 'A property',
+            [NodeType.SettingRead]: 'A setting',
+            [NodeType.CalcExpression]: '`calc( … )`',
+            [NodeType.JSInvokeExpression]: 'A host call',
+            [NodeType.AnyFromExpression]: '`any from`',
+            [NodeType.CallExpression]: 'A function call',
+            [NodeType.Counter]: '`$`',
+            [NodeType.This]: 'The current subject',
+        };
+
+        return { node, what: WHAT[node.type] ?? 'An expression' };
+    };
+
     /** @param {Object} node @return {Boolean} true for a statement that continues the chain
      * before it: the `when <test>` form, or `else` */
     const isContinuation = (node) => ((NodeType.WhenStatement === node?.type && null === node.operator) || NodeType.ElseClause === node?.type);
@@ -244,6 +284,10 @@ if(typeof require === 'function' && typeof module === 'object') {
             if(this.#at(type))
                 return this.#next();
 
+            // `<-` and `<->` are whole statements, so one found mid-expression is misplaced
+            if(this.#at(TokenType.DECLARE, TokenType.SWAP))
+                return this.#fail(`\`${ this.#peek().lexeme }\` must be on a line of its own, after one name: \`name ${ TokenType.SWAP === this.#peek().type ? '<-> other' : '<- value' }\``);
+
             return this.#fail(`Expected ${ what ?? type }, found ${ this.#describe(this.#peek()) }`);
         }
 
@@ -335,7 +379,8 @@ if(typeof require === 'function' && typeof module === 'object') {
          * @return {Array<Object>}
          */
         #parseStatements(terminator) {
-            const body = [];
+            const body = []
+                , declared = new Set();
 
             while(true) {
                 this.#skipNewlines();
@@ -369,6 +414,15 @@ if(typeof require === 'function' && typeof module === 'object') {
                     // script does — and there is only one.
                     if(NodeType.PluginHeader === statement.type && (body.length || this.#blockDepth > 0))
                         this.#fail('`plugin` must be the first statement of a script', { loc: statement.loc });
+
+                    // Every `<-` in a block is set before the block runs, so two for one
+                    // name would have no order to settle which wins.
+                    if(NodeType.DeclareStatement === statement.type) {
+                        if(declared.has(statement.name))
+                            this.#fail(`\`${ statement.name }\` is already set with \`<-\` in this block. A name can be set with \`<-\` only once in each block`, { loc: statement.loc });
+
+                        declared.add(statement.name);
+                    }
 
                     body.push(statement);
                 } catch(error) {
@@ -481,6 +535,14 @@ if(typeof require === 'function' && typeof module === 'object') {
             // An arrow after the arguments binds the call's *result* — `FACT n -> rest` — so
             // the arguments stop just short of it (assignment is the only construct looser
             // than `or`).
+            // `name <- value` and `a <-> b` are told apart from every other statement by
+            // their second token.
+            if(TokenType.IDENT === token.type && TokenType.DECLARE === this.#peek(1).type)
+                return this.#parseDeclareStatement(token);
+
+            if(TokenType.IDENT === token.type && TokenType.SWAP === this.#peek(1).type)
+                return this.#parseSwapStatement(token);
+
             if(TokenType.IDENT === token.type && this.#functions.has(token.value)) {
                 let statement = this.#parseCall(token, LOWEST_PRECEDENCE + 1);
 
@@ -1340,6 +1402,69 @@ if(typeof require === 'function' && typeof module === 'object') {
             return left;
         }
 
+        /** Refuses a token that cannot be bound as a variable.
+         *
+         * Enforced at the binding site. A reference site cannot reject anything: a name with
+         * a lower-case letter resolves variable-then-constant, an ALL-CAPS one resolves
+         * constant-only. The subject aliases are only ever read, so they are refused as
+         * targets by name rather than by shape.
+         * @param {Object} target - an `IDENT` token
+         * @return {String} the name
+         */
+        #bindableName(target) {
+            const name = target.value;
+
+            if(THIS_ALIASES.has(name))
+                this.#fail(`\`${ name }\` always means the current subject and cannot be bound`, target);
+
+            if(!VARIABLE_PATTERN.test(name))
+                this.#fail(`A variable name needs a lower-case letter; ALL-CAPS names like \`${ name }\` are the host's constants and verbs`, target);
+
+            return name;
+        }
+
+        /** `name <- value` / `name <= value` — the value must be written out in full. */
+        #parseDeclareStatement(token) {
+            const name = this.#bindableName(token);
+
+            this.#next();
+
+            const arrow = this.#next()
+                , value = this.#parseExpression()
+                , computed = findComputed(value);
+
+            if(computed)
+                this.#fail(`\`${ arrow.lexeme }\` needs a value written out in full. ${ computed.what } is worked out while the script runs. Use \`->\` instead: \`(…) -> ${ name }\``, { loc: computed.node.loc });
+
+            this.#expect(TokenType.NEWLINE, 'end of line');
+
+            return AST.declareStatement(name, arrow.lexeme, value, span(token.loc, value.loc));
+        }
+
+        /** `a <-> b` / `a <=> b`. */
+        #parseSwapStatement(token) {
+            const left = this.#bindableName(token);
+
+            this.#next();
+
+            const arrow = this.#next()
+                , target = this.#peek();
+
+            if(TokenType.IDENT !== target.type)
+                this.#fail(`Expected a variable name after \`${ arrow.lexeme }\`, found ${ this.#describe(target) }`);
+
+            const right = this.#bindableName(target);
+
+            this.#next();
+
+            if(left === right)
+                this.#fail(`\`${ left }\` is swapped with itself. Swap two different names`, target);
+
+            this.#expect(TokenType.NEWLINE, 'end of line');
+
+            return AST.swapStatement(left, right, span(token.loc, target.loc));
+        }
+
         /** `<value> -> name` / `<value> => name`. */
         #parseAssignmentTail(value) {
             const arrow = this.#next()
@@ -1350,17 +1475,7 @@ if(typeof require === 'function' && typeof module === 'object') {
 
             this.#next();
 
-            const name = target.value;
-
-            // Enforced here, at the binding site. A reference site cannot reject anything:
-            // a name with a lower-case letter resolves variable-then-constant, an ALL-CAPS
-            // one resolves constant-only. The subject aliases are only ever read, so they are
-            // refused as targets by name rather than by shape.
-            if(THIS_ALIASES.has(name))
-                this.#fail(`\`${ name }\` always means the current subject and cannot be bound`, target);
-
-            if(!VARIABLE_PATTERN.test(name))
-                this.#fail(`A variable name needs a lower-case letter; ALL-CAPS names like \`${ name }\` are the host's constants and verbs`, target);
+            const name = this.#bindableName(target);
 
             if(this.#at(TokenType.ARROW_LOCAL, TokenType.ARROW_PARENT))
                 this.#fail('Chained assignment is not allowed; bind one name per expression');
@@ -1547,6 +1662,9 @@ if(typeof require === 'function' && typeof module === 'object') {
 
             if(token.type in SELECTOR_KINDS)
                 return this.#parseSelector();
+
+            if(TokenType.DECLARE === token.type || TokenType.SWAP === token.type)
+                return this.#fail(`\`${ token.lexeme }\` must be on a line of its own, after one name: \`name ${ TokenType.SWAP === token.type ? '<-> other' : '<- value' }\`. To bind inside an expression, use \`->\``, token);
 
             return this.#fail(`Expected an expression, found ${ this.#describe(token) }`);
         }

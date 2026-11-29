@@ -47,7 +47,7 @@ if(typeof require === 'function' && typeof module === 'object') {
     const STRUCTURAL = new Set([TokenType.NEWLINE, TokenType.INDENT, TokenType.DEDENT, TokenType.EOF]);
 
     const OPERATORS = new Set([
-        TokenType.ARROW_LOCAL, TokenType.ARROW_PARENT, TokenType.EXACT, TokenType.PERCENT,
+        TokenType.ARROW_LOCAL, TokenType.ARROW_PARENT, TokenType.DECLARE, TokenType.SWAP, TokenType.EXACT, TokenType.PERCENT,
         TokenType.FORMAT, TokenType.ARITH, TokenType.PIPE, TokenType.WHERE, TokenType.MINUS,
         TokenType.RANGE_EXCLUSIVE, TokenType.RANGE_INCLUSIVE,
     ]);
@@ -263,7 +263,7 @@ if(typeof require === 'function' && typeof module === 'object') {
                     .filter(token => token.loc.start < text.length || STRUCTURAL.has(token.type))
                     .map(token => (token.loc.end > text.length ? Object.assign({}, token, { loc: Object.assign({}, token.loc, { end: text.length }) }) : token));
             } catch(error) {
-                if(!/^Unclosed "\("/.test(error?.message ?? '') || (error.loc?.start ?? 0) < text.length)
+                if('(' !== error?.unclosed)
                     return error;
 
                 suffix += ')';

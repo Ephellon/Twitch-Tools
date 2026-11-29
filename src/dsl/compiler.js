@@ -369,6 +369,18 @@ if(typeof require === 'function' && typeof module === 'object') {
      */
     const compileAll = (nodes, scope) => (nodes ?? []).map(entry => compileNode(entry, scope));
 
+    /** A block's statements with every `<-` moved to the front, in written order: those
+     * names are set before anything else in the block runs — before the script starts, at
+     * the top level. Their values are written out in full, so moving them changes nothing
+     * but when they are visible.
+     * @param {Array<Object>} statements
+     * @return {Array<Object>}
+     */
+    const hoisted = (statements) => [
+        ...statements.filter(statement => NodeType.DeclareStatement === statement.type),
+        ...statements.filter(statement => NodeType.DeclareStatement !== statement.type),
+    ];
+
     /** Opens a nested lexical scope — one deeper subject slot.
      *
      * `parentDepth` remembers the slot one level out, which is where a `+scope:global`
@@ -583,7 +595,7 @@ if(typeof require === 'function' && typeof module === 'object') {
             for(const setting of (header?.settings ?? []))
                 scope.settings.set(setting.name, setting);
 
-            const body = compileAll(node.body, scope);
+            const body = compileAll(hoisted(node.body), scope);
 
             // Every call must name a `define` somewhere in the script — checked once
             // everything is compiled, so a function may be called before it is defined.
@@ -807,7 +819,7 @@ if(typeof require === 'function' && typeof module === 'object') {
         },
 
         [NodeType.Block](node, scope) {
-            const body = compileAll(node.body, scope);
+            const body = compileAll(hoisted(node.body), scope);
 
             return sequence(body, scope.runtime, node.loc);
         },
@@ -1274,6 +1286,70 @@ if(typeof require === 'function' && typeof module === 'object') {
                 bindVariable(context, slot, name, result);
 
                 return result;
+            };
+        },
+
+        /** `name <- value` — binds where `->` would. {@link hoisted} has already moved it to
+         * the front of its block. */
+        [NodeType.DeclareStatement](node, scope) {
+            const value = compileNode(node.value, scope)
+                , slot = bindingSlot(scope)
+                , { name } = node;
+
+            return async(context) => {
+                bindVariable(context, slot, name, await value(context));
+            };
+        },
+
+        /** `a <-> b` — each name keeps the slot it is bound in, and only the values trade.
+         * A name that was never bound takes the `+scope` mode's slot; trading an unbound
+         * value unbinds the other name, so it reads as empty afterwards. */
+        [NodeType.SwapStatement](node, scope) {
+            const { depth } = scope
+                , fallback = bindingSlot(scope)
+                , { left, right } = node;
+
+            /** The slot `name` is bound in, as a read would find it.
+             * @param {object} context - The running script's context.
+             * @param {string} name - The name to look up.
+             * @returns {number} The slot's level. */
+            const slotOf = (context, name) => {
+                const envs = context.envs ?? [];
+
+                for(let level = Math.min(depth, envs.length - 1); level >= 0; --level)
+                    if(envs[level]?.has(name))
+                        return level;
+
+                return fallback;
+            };
+
+            /** Stores `value` under `name` in the slot's env; `UNBOUND` removes the name.
+             * @param {object} context - The running script's context.
+             * @param {number} slot - The level to write into.
+             * @param {string} name - The name to set.
+             * @param {*} value - The value, or `UNBOUND`. */
+            const put = (context, slot, name, value) => {
+                const envs = context.envs;
+
+                if(!envs || !envs.length)
+                    return;
+
+                const env = envs[Math.min(slot, envs.length - 1)];
+
+                if(UNBOUND === value)
+                    env.delete(name);
+                else
+                    env.set(name, value);
+            };
+
+            return async(context) => {
+                const leftSlot = slotOf(context, left)
+                    , rightSlot = slotOf(context, right)
+                    , leftValue = readVariable(context, depth, left)
+                    , rightValue = readVariable(context, depth, right);
+
+                put(context, leftSlot, left, rightValue);
+                put(context, rightSlot, right, leftValue);
             };
         },
 

@@ -43,6 +43,7 @@ const TESTS = [
     'realistic.test.js',
     'host.test.js',
     'functions.test.js',
+    'bindings.test.js',
     'plugin.test.js',
     'highlight.test.js',
     'example.test.js',

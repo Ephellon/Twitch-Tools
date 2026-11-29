@@ -1,6 +1,6 @@
 # TTV DSL — Language Specification
 
-**Language version 2.1.2.** TTV DSL is the script language of the **TTV Tools** browser
+**Language version 2.2.0.** TTV DSL is the script language of the **TTV Tools** browser
 extension. A script tells the extension what to do in Twitch chat: "every five minutes, post
 one of these lines", or "when someone types `!hello`, say hi back". You do not need to know
 JavaScript to write one.
@@ -230,7 +230,7 @@ less ends one or more blocks. It must line up exactly with an enclosing level:
 ```text
 await *
         POST `x`
-    POST `y`        <- error: this line matches no enclosing block
+    POST `y`        // error: this line matches no enclosing block
 ```
 
 There is no limit on how deep blocks go, other than the step budget (§11).
@@ -360,7 +360,7 @@ await (.message is SOMETHING)
 A `${` that is not closed is an error, reported at the `${` itself:
 
 ```text
-POST `cost: ${ dollars`     <- error: This `${` is never closed
+POST `cost: ${ dollars`     // error: This `${` is never closed
 ```
 
 The same error comes when the script ends first, when a quote inside `${ ... }` is never
@@ -1308,6 +1308,48 @@ using +scope:local
   unknown mode is an error, and so is giving `+scope` twice.
 - `+scope` looks like a grant but is not one (§10).
 
+**`<-` and `<=` · A fixed value.** `name <- value` gives a name a fixed value, written out in full.
+`<=` means the same:
+
+```ttv
+greeting <- `Hi there!`
+delay <- 5:00
+choices <- (`rock`, `paper`, `scissors`)
+
+await (.command is "rps")
+    REPLY `${ greeting } I pick ${ 1st of choices }.`
+```
+
+- **The value must be written out in full**: text, a template with no `${ }`, a number (a
+  `-` sign is fine), a duration, an ordinal, `true` / `false`, a presence word, or a list or
+  range made only of those. Anything worked out while the script runs is an error, and the
+  error points at it: a template with `${ }`, `calc( … )`, a name or constant, `.prop`,
+  `#prop`, `setting.name`, a host call, a function call, `any from`, `$`, `_`, a comparison.
+  Use `->` for those.
+- **It is set before anything else in its block runs.** At the top level, that means before
+  the script starts, so every handler sees it, even one written above the `<-` line. Inside a
+  block, it is set each time the block starts.
+- It binds in the same place `->` would, by the scope mode.
+- A name can be set with `<-` only once in each block. A later `->` can still change it.
+- `<-` must be on a line of its own. It is not a value, so it can't go inside another expression.
+- **Style:** use `<-` for values that never change, and `->` for values worked out as the
+  script runs. Both are valid.
+
+**`<->` and `<=>` · Swap two names.** `a <-> b` trades the values of two names. `<=>` means
+the same:
+
+```ttv
+`first` -> left_v
+`second` -> right_v
+left_v <-> right_v
+POST `${ left_v }, ${ right_v }`     // shows: second, first
+```
+
+- Both sides must be names (§6.5), and they must be different names.
+- Each name stays where it was bound. Only the values trade.
+- If one name was never set, the other one ends up empty.
+- `<->` must be on a line of its own.
+
 ### 8.11 `define` and `return` · Your own verbs
 
 A **function** is a verb you write yourself. Its name is ALL-CAPS, like `POST`. You call it
@@ -1494,7 +1536,7 @@ How a host reads the header, and where settings are stored, is in `HOST.md` §9.
 "Nearest" is decided by where the `.prop` is **written**, not by what is running:
 
 ```text
-await (.links is *)                                  <- the subject is the event
+await (.links is *)                                  // the subject is the event
     goto 1st <| .links where ("twitch.tv" in .href)
                 ^^^^^^^^^^^^                 ^^^^^
                 the event's links            the link being tested
@@ -1734,6 +1776,11 @@ await * with (#live is true)
 ```
 
 ---
+
+## New in version 2.2
+
+- `name <- value` (or `<=`): a fixed value, set before its block runs (§8.10).
+- `a <-> b` (or `<=>`): swap two names (§8.10).
 
 ## New in version 2.1.2
 

@@ -145,6 +145,10 @@ globalThis.TTV_DSL ??= {};
         /** `=>` — bind the value on the left into the **parent** scope, which makes it
          * visible to later siblings as well as to descendants. */
         ARROW_PARENT: 'ARROW_PARENT',
+        /** `<-` / `<=` — `name <- value`: bind a fixed value, set before its block starts. */
+        DECLARE: 'DECLARE',
+        /** `<->` / `<=>` — `a <-> b`: swap the values of two names. */
+        SWAP: 'SWAP',
         /** `=` — the case-sensitivity prefix, as in `is ='TeXt'`. A prefix on an operand,
          * never a binary operator; the DSL has no assignment-by-equals. */
         EXACT: 'EXACT',

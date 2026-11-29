@@ -546,6 +546,29 @@ that changes what an existing v2 script does.
   hold an unclosed `${` and a backtick (highlighting 38 lines of `` POST `a ${ `` took over 10 s;
   tokenizing 50 never finished). 2.1.1 and 2.1.2 scan them in linear time.
 
+## C.4b Added in v2.2
+
+- **`name <- value` / `name <= value`** — owner's addition. The value must be written out in
+  full; the owner ruled what counts (strings, templates without `${ }`, numbers with an
+  optional sign, durations, ordinals, booleans, presence words, lists and ranges of those)
+  and that host constants do not. The owner ruled it is set **before the script starts**:
+  every `<-` moves to the front of its block, in written order (the compiler's `hoisted`),
+  which is safe only because the values cannot depend on anything. Inside a nested block it
+  is set each time that block starts. Same name twice in one block is refused — hoisting
+  would leave nothing to order them by. It binds where `->` would, and a later `->` may
+  rebind the name. Statement-only, because `await (x <- 5:00)` would read backwards. The owner's
+  style preference: `<-` for constants, `->` for computed values; both stay valid.
+- **`a <-> b` / `a <=> b`** — owner's addition. Each name keeps the slot it is bound in (an
+  unbound name takes the `+scope` slot); trading an unbound value unbinds the other side.
+  Swapping a name with itself is refused as a likely typo.
+- **No meaning change.** `<` followed by `-` or `=` was a lexical error before, so no valid
+  script reads differently; `<|` is untouched.
+- **An unclosed `(` is reported at that `(`** — the innermost one still open — instead of
+  "at end of input". Inside a `${ }` the end of input is the `}`, nowhere near the mistake.
+  The error carries `unclosed: '('`, which the highlighter now checks (it used to infer the
+  "still being typed" fault from the location) before closing it virtually. Messages only:
+  valid scripts tokenize and highlight exactly as before.
+
 ## C.5 Still open
 
 - **`DISCORD` is unimplemented.** `idea.ttv` uses it; the runtime does not register it. A

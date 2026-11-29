@@ -88,6 +88,10 @@ globalThis.TTV_DSL ??= {};
         /** A statement that is only there for its value's side effect. Restricted to an
          * `AssignmentExpression`: a bare expression on a line is still an error. */
         ExpressionStatement: 'ExpressionStatement',
+        /** `name <- value` — a fixed value, bound before its block's other statements run. */
+        DeclareStatement: 'DeclareStatement',
+        /** `a <-> b` — swaps two variables' values. */
+        SwapStatement: 'SwapStatement',
 
         /** `a and b`, `a is b`, `a in b`, `a .. b` — see `operator`. */
         BinaryExpression: 'BinaryExpression',
@@ -193,6 +197,7 @@ globalThis.TTV_DSL ??= {};
         [NodeType.RangeExpression]: ['start', 'end'],
         [NodeType.AnyFromExpression]: ['items'],
         [NodeType.AssignmentExpression]: ['value'],
+        [NodeType.DeclareStatement]: ['value'],
         [NodeType.JSInvokeExpression]: ['arguments'],
         [NodeType.PercentExpression]: ['subject', 'replacement'],
         [NodeType.MemberExpression]: ['object'],
@@ -479,6 +484,23 @@ globalThis.TTV_DSL ??= {};
          * @param {Object} loc
          */
         assignmentExpression: (name, arrow, value, loc) => node(NodeType.AssignmentExpression, { name, arrow, value }, loc),
+
+        /**
+         * `name <- value` / `name <= value`.
+         * @param {String} name
+         * @param {String} arrow - `<-` or `<=`, kept for round-tripping
+         * @param {Object} value - a static value (checked by the parser)
+         * @param {Object} loc
+         */
+        declareStatement: (name, arrow, value, loc) => node(NodeType.DeclareStatement, { name, arrow, value }, loc),
+
+        /**
+         * `left <-> right` / `left <=> right`.
+         * @param {String} left
+         * @param {String} right
+         * @param {Object} loc
+         */
+        swapStatement: (left, right, loc) => node(NodeType.SwapStatement, { left, right }, loc),
 
         /**
          * @param {Object} loc

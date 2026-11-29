@@ -160,6 +160,9 @@ if(typeof require === 'function' && typeof module === 'object') {
         #indents = [0];
         #brackets = 0;
 
+        /** Where each `(` still open starts, innermost last — so an unclosed one can be named. */
+        #openParens = [];
+
         /** Set by a `calc` keyword; the next `(` opens arithmetic mode. */
         #calcPending = false;
 
@@ -419,8 +422,18 @@ if(typeof require === 'function' && typeof module === 'object') {
 
         /** Emits the trailing `NEWLINE`, unwinds the indent stack, and appends `EOF`. */
         #finish() {
-            if(this.#brackets > 0)
-                this.#fail('Unclosed "(" at end of input', this.#length);
+            // Reported at the `(` that is still open — the innermost one — rather than at the
+            // end of the text, which inside `${ }` is the `}` and nowhere near the mistake.
+            // `unclosed` tells the highlighter this is the "still being typed" fault it may
+            // close virtually, now that the location no longer says so.
+            if(this.#brackets > 0) {
+                const open = this.#openParens[this.#openParens.length - 1] ?? this.#length
+                    , error = new DSLSyntaxError('This "(" is never closed. Close it with ")"', this.#locationAt(open, open + 1), this.#reportSource);
+
+                error.unclosed = '(';
+
+                throw error;
+            }
 
             if(this.#lineHasToken)
                 this.#emit(TokenType.NEWLINE, this.#length, this.#length, '\n');
@@ -682,10 +695,28 @@ if(typeof require === 'function' && typeof module === 'object') {
                 return;
             }
 
+            // `<->` / `<=>` swap; `<-` / `<=` bind a fixed value. Longest first.
+            const two = this.#source.slice(start, start + 2)
+                , three = this.#source.slice(start, start + 3);
+
+            if('<->' === three || '<=>' === three) {
+                this.#index += 3;
+                this.#emit(TokenType.SWAP, start, this.#index);
+
+                return;
+            }
+
+            if('<-' === two || '<=' === two) {
+                this.#index += 2;
+                this.#emit(TokenType.DECLARE, start, this.#index);
+
+                return;
+            }
+
             if(this.#match(OLD_BADGE_PATTERN))
                 return this.#failOldBadge();
 
-            this.#fail('Unexpected "<"; expected the pipe operator "<|"', start);
+            this.#fail('Unexpected "<"; expected the pipe operator "<|", "<-" or "<->"', start);
         }
 
         /** `--` + whitespace is a description marker; anything glued to it is refused. */
@@ -867,6 +898,7 @@ if(typeof require === 'function' && typeof module === 'object') {
 
                 if(TokenType.LPAREN === type) {
                     ++this.#brackets;
+                    this.#openParens.push(start);
 
                     if(this.#calcPending) {
                         this.#calcPending = false;
@@ -878,6 +910,8 @@ if(typeof require === 'function' && typeof module === 'object') {
 
                     if(--this.#brackets < 0)
                         this.#fail('Unmatched ")"', start, this.#index);
+
+                    this.#openParens.pop();
                 }
 
                 this.#emit(type, start, this.#index);

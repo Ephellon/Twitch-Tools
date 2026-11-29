@@ -345,7 +345,33 @@
         it('rejects an unclosed parenthesis', () => {
             const error = assert.throws(() => tokenize('POST any from (\n    `a`\n'), DSLSyntaxError);
 
-            assert.match(error.message, /unclosed/i);
+            assert.match(error.message, /never closed/i);
+        });
+
+        it('reports an unclosed parenthesis at that "(", not at the end', () => {
+            /** The location `source` fails at. */
+            const at = (source) => {
+                try {
+                    tokenize(source);
+                } catch(error) {
+                    return [error.loc.line, error.loc.column, error.loc.end - error.loc.start, error.unclosed];
+                }
+
+                return null;
+            };
+
+            assert.deepEqual(at('POST any from (\n    `a`\n'), [1, 15, 1, '(']);
+            // The outer one is the one left open; the inner one closed
+            assert.deepEqual(at('await (.message is (SOMETHING)\n    POST `x`\n'), [1, 7, 1, '(']);
+            // The innermost of several still open
+            assert.deepEqual(at('POST calc(1 + (2\n'), [1, 15, 1, '(']);
+        });
+
+        it('reports an unclosed parenthesis inside "${ }" at that "(", too', () => {
+            const found = globalThis.TTV_DSL.check('POST `${\n    any from (\n        `a`\n}`\nPOST `after`\n');
+
+            assert.equal(found.length, 1);
+            assert.deepEqual([found[0].loc.line, found[0].loc.column], [2, 14]);
         });
 
         it('rejects an unmatched closing parenthesis', () => {
@@ -625,7 +651,7 @@
             const found = globalThis.TTV_DSL.check('POST `${\n    any from (\n        `a`\n}`\nPOST `after`\n');
 
             assert.equal(found.length, 1);
-            assert.ok(/Unclosed "\("/.test(found[0].message), found[0].message);
+            assert.ok(/This "\(" is never closed\. Close it with "\)"/.test(found[0].message), found[0].message);
             assert.ok(found[0].loc.line <= 4, `reported on line ${ found[0].loc.line }`);
         });
 

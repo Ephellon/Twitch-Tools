@@ -1,5 +1,5 @@
 (* ==========================================================================
-   TTV DSL - grammar v2.1.2
+   TTV DSL - grammar v2.2.0
    Companion to dsl/SPEC.md. ISO-style EBNF.
 
      =    definition        |    alternation      { }  zero or more
@@ -60,6 +60,8 @@ statement      = await_stmt
                | renew_stmt         (* v2.1 *)
                | call_stmt          (* v2.1 *)
                | verb_stmt
+               | declare_stmt       (* v2.2 *)
+               | swap_stmt          (* v2.2 *)
                | expr_stmt ;        (* v2 *)
 
 (* Every block-opening statement may omit its block - except if_stmt, when_stmt,
@@ -165,6 +167,24 @@ renew_stmt     = "renew" , [ VAR_NAME ] , NEWLINE ;         (* inside for_stmt o
    only an assignment may stand alone, because only an assignment does
    anything. *)
 expr_stmt      = ( assign_expr | js_invoke ) , NEWLINE ;   (* v2.1: a host call may stand alone *)
+
+(* (v2.2) A fixed value, and a swap. Both are told apart from every other
+   statement by their second token, and both are statements only - never part
+   of an expression. A declare_stmt is set before anything else in its block
+   runs (before the script starts, at the top level); the same VAR_NAME may be
+   declared once per block. *)
+declare_stmt   = VAR_NAME , ( "<-" | "<=" ) , static_value , NEWLINE ;
+swap_stmt      = VAR_NAME , ( "<->" | "<=>" ) , VAR_NAME , NEWLINE ;   (* two different names *)
+
+(* What a declare_stmt may hold: a value written out in full. Checked by the
+   parser after reading an ordinary expression, so the error points at the
+   first computed part. *)
+static_value   = STRING
+               | TEMPLATE                  (* with no "${ }" *)
+               | [ "-" ] , NUMBER
+               | DURATION | ORDINAL | boolean | wildcard
+               | "(" , static_value , { [ "," ] , static_value } , ")"     (* a list *)
+               | "(" , static_value , ( ".." | "..." ) , static_value , ")" ;
 
 
 (* -- expressions --------------------------------------------------------- *)
@@ -488,7 +508,7 @@ context_sel    = "." , IDENT ;
                    names `when` / `else` (or, for `calc`, the arithmetic
                    reservation) instead of a generic "expected a statement" *]
 
-  PUNCTUATOR  = "..." | ".." | "<|" | "=>" | "->" | "(" | ")" | "*"
+  PUNCTUATOR  = "..." | ".." | "<->" | "<=>" | "<|" | "<-" | "<=" | "=>" | "->" | "(" | ")" | "*"
               | "-" | "=" | "," | "|"
                 [* consulted longest-first, so maximal munch is automatic:
                    "=>" beats "=" and "->" beats "-" BY CONSTRUCTION, not by
