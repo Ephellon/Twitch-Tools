@@ -1313,11 +1313,13 @@ using +scope:local
 
 ```ttv
 greeting <- `Hi there!`
-delay <- 5:00
+delay <- 0:05
 choices <- (`rock`, `paper`, `scissors`)
 
 await (.command is "rps")
-    REPLY `${ greeting } I pick ${ 1st of choices }.`
+    REPLY `${ greeting } Ready?`
+    after delay
+        REPLY `I pick ${ any from choices }!`
 ```
 
 - **The value must be written out in full**: text, a template with no `${ }`, a number (a
