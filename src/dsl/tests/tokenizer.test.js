@@ -718,6 +718,10 @@
             reports('POST `abc\n\nx', 'This template is never closed. Close it with another backtick (`)', 1, 6, 5, 12);
         });
 
+        it('reports a "\\" that ends the script, at the "\\"', () => {
+            reports('POST "abc\\', 'This "\\" is the last character of the script, so it has nothing to escape. Write "\\\\" to show a "\\"', 1, 10, 9, 9);
+        });
+
         it('reports a ")" with no "(" before it, at the ")"', () => {
             reports('POST (`a`))\n', 'This ")" has no "(" before it. Remove it, or add the missing "("', 1, 11, 10, 11);
         });

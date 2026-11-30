@@ -1206,7 +1206,7 @@ if(typeof require === 'function' && typeof module === 'object') {
             const start = this.#index;
 
             if(start + 1 >= this.#length)
-                this.#fail('Trailing "\\" at end of input', start);
+                this.#fail('This "\\" is the last character of the script, so it has nothing to escape. Write "\\\\" to show a "\\"', start);
 
             const character = this.#source[start + 1];
 

@@ -1782,7 +1782,7 @@ await * with (#live is true)
 ## New in version 2.2.1
 
 - Clearer error messages for a comment, badge list, string or template that is never closed,
-  and for a `)` with no `(` before it.
+  for a `)` with no `(` before it, and for a `\` at the very end of a script.
 
 ## New in version 2.2
 

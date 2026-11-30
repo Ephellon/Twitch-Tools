@@ -583,6 +583,9 @@ that changes what an existing v2 script does.
     `Unterminated template literal`).
   - A stray `)`: `This ")" has no "(" before it. Remove it, or add the missing "("` (was
     `Unmatched ")"`).
+  - A `\` at the very end of the script: `This "\" is the last character of the script, so it
+    has nothing to escape. Write "\\" to show a "\"` (was `Trailing "\" at end of input`;
+    wording by the Manager, owner's call).
 
 ## C.5 Still open
 
