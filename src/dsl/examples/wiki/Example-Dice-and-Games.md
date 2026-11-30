@@ -10,7 +10,7 @@ plugin dice_games -- "Dice & Games"
     about "!roll (or !roll 3 for up to 10 dice), !coin and !8ball."
 
 // Answers for !8ball, kept in a list so they're easy to extend
-(`Yes.`, `No.`, `Ask again later.`, `Without a doubt.`, `Very doubtful.`) -> answers
+answers <- (`Yes.`, `No.`, `Ask again later.`, `Without a doubt.`, `Very doubtful.`)
 
 // A function is a verb you define. This one rolls one die with `sides` faces
 define ROLL(sides)
