@@ -1,6 +1,6 @@
 # TTV DSL — Language Specification
 
-**Language version 2.2.0.** TTV DSL is the script language of the **TTV Tools** browser
+**Language version 2.2.1.** TTV DSL is the script language of the **TTV Tools** browser
 extension. A script tells the extension what to do in Twitch chat: "every five minutes, post
 one of these lines", or "when someone types `!hello`, say hi back". You do not need to know
 JavaScript to write one.
@@ -1778,6 +1778,11 @@ await * with (#live is true)
 ```
 
 ---
+
+## New in version 2.2.1
+
+- Clearer error messages for a comment, badge list, string or template that is never closed,
+  and for a `)` with no `(` before it.
 
 ## New in version 2.2
 

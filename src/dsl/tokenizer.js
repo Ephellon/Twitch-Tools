@@ -409,7 +409,7 @@ if(typeof require === 'function' && typeof module === 'object') {
                 , close = this.#source.indexOf('*/', start + 2);
 
             if(close < 0)
-                this.#fail('Unterminated "/*" comment', start, this.#length);
+                this.#fail('This "/*" is never closed. Close it with "*/"', start, this.#length);
 
             this.#index = close + 2;
         }
@@ -754,7 +754,7 @@ if(typeof require === 'function' && typeof module === 'object') {
                 , list = this.#match(BADGE_LIST_PATTERN);
 
             if(!list)
-                this.#fail('Unclosed "["; a badge list is written "[moderator]" or "[vip moderator]" on one line', start, start + 1);
+                this.#fail('This "[" is never closed. Close it with "]" on the same line, like "[moderator]" or "[vip moderator]"', start, start + 1);
 
             const names = list[1].split(/[\s,]+/).filter(entry => entry.length > 0);
 
@@ -909,7 +909,7 @@ if(typeof require === 'function' && typeof module === 'object') {
                         this.#calcDepths.pop();
 
                     if(--this.#brackets < 0)
-                        this.#fail('Unmatched ")"', start, this.#index);
+                        this.#fail('This ")" has no "(" before it. Remove it, or add the missing "("', start, this.#index);
 
                     this.#openParens.pop();
                 }
@@ -935,7 +935,7 @@ if(typeof require === 'function' && typeof module === 'object') {
 
             while(true) {
                 if(this.#index >= this.#length || '\n' === this.#source[this.#index])
-                    this.#fail('Unterminated string', start, this.#index);
+                    this.#fail(`This string is never closed. Close it with another ${ quote } on the same line`, start, this.#index);
 
                 const character = this.#source[this.#index];
 
@@ -974,7 +974,7 @@ if(typeof require === 'function' && typeof module === 'object') {
 
             while(true) {
                 if(this.#index >= this.#length)
-                    this.#fail('Unterminated template literal', start, this.#length);
+                    this.#fail('This template is never closed. Close it with another backtick (`)', start, this.#length);
 
                 const character = this.#source[this.#index];
 
@@ -1128,7 +1128,7 @@ if(typeof require === 'function' && typeof module === 'object') {
                         if(!line.blank && line.width <= opening)
                             return ('}' === this.#source[line.first] && 1 === depth ? line.first : unclosed);
                     } else if(0 === brackets) {
-                        return unclosed
+                        return unclosed;
                     }
                 }
 

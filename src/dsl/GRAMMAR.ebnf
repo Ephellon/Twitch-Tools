@@ -1,5 +1,5 @@
 (* ==========================================================================
-   TTV DSL - grammar v2.2.0
+   TTV DSL - grammar v2.2.1
    Companion to dsl/SPEC.md. ISO-style EBNF.
 
      =    definition        |    alternation      { }  zero or more

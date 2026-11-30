@@ -569,6 +569,21 @@ that changes what an existing v2 script does.
   "still being typed" fault from the location) before closing it virtually. Messages only:
   valid scripts tokenize and highlight exactly as before.
 
+## C.4c Changed in v2.2.1
+
+- **The other "never closed" messages match the `(` one** — owner's call ("restyle them to
+  match"), wording by the Writer. Messages only: every error points where it did, and valid
+  scripts tokenize and highlight exactly as before.
+  - `/*`: `This "/*" is never closed. Close it with "*/"` (was `Unterminated "/*" comment`).
+  - `[`: `This "[" is never closed. Close it with "]" on the same line, like "[moderator]" or
+    "[vip moderator]"` (was `Unclosed "["; …`).
+  - Strings: `This string is never closed. Close it with another " on the same line`, naming the
+    quote the string opened with (was `Unterminated string`).
+  - Templates: ``This template is never closed. Close it with another backtick (`)`` (was
+    `Unterminated template literal`).
+  - A stray `)`: `This ")" has no "(" before it. Remove it, or add the missing "("` (was
+    `Unmatched ")"`).
+
 ## C.5 Still open
 
 - **`DISCORD` is unimplemented.** `idea.ttv` uses it; the runtime does not register it. A

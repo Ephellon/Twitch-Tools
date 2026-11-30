@@ -107,7 +107,7 @@
 
         it('refuses an empty, unclosed or malformed badge list', () => {
             assert.throws(() => tokenize('using []\n'), /Empty badge list/);
-            assert.throws(() => tokenize('using [vip\n'), /Unclosed "\["/);
+            assert.throws(() => tokenize('using [vip\n'), /This "\[" is never closed/);
             assert.throws(() => tokenize('using [1st]\n'), /is not a badge name/);
         });
 
@@ -683,6 +683,43 @@
 
         it('refuses an unterminated block comment reached mid-line', () => {
             assert.throws(() => tokenize('POST `a` /* forever\n'), DSLSyntaxError);
+        });
+    });
+
+    describe('tokenizer / never-closed messages (2.2.1)', () => {
+        /** @param {String} source @return {DSLSyntaxError} the error `tokenize` throws */
+        const failure = (source) => {
+            try { tokenize(source); } catch(error) { return error; }
+            assert.fail(`expected ${ JSON.stringify(source) } to fail`);
+        };
+
+        /** Pins the whole message and where it points. */
+        const reports = (source, message, line, column, start, end) => {
+            const error = failure(source);
+
+            assert.equal(error.message, message);
+            assert.deepEqual([error.loc.line, error.loc.column, error.loc.start, error.loc.end], [line, column, start, end]);
+        };
+
+        it('reports a "/*" that is never closed, at the "/*"', () => {
+            reports('POST `a`\n/* never', 'This "/*" is never closed. Close it with "*/"', 2, 1, 9, 17);
+        });
+
+        it('reports a "[" that is never closed, at the "["', () => {
+            reports('using [vip\n', 'This "[" is never closed. Close it with "]" on the same line, like "[moderator]" or "[vip moderator]"', 1, 7, 6, 7);
+        });
+
+        it('names the quote a string opened with', () => {
+            reports('POST "abc\nPOST `b`', 'This string is never closed. Close it with another " on the same line', 1, 6, 5, 9);
+            reports("POST 'abc\n", "This string is never closed. Close it with another ' on the same line", 1, 6, 5, 9);
+        });
+
+        it('reports a template that is never closed, at its backtick', () => {
+            reports('POST `abc\n\nx', 'This template is never closed. Close it with another backtick (`)', 1, 6, 5, 12);
+        });
+
+        it('reports a ")" with no "(" before it, at the ")"', () => {
+            reports('POST (`a`))\n', 'This ")" has no "(" before it. Remove it, or add the missing "("', 1, 11, 10, 11);
         });
     });
 })();
