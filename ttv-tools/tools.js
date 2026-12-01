@@ -4319,15 +4319,17 @@ let Initialize = async(START_OVER = false) => {
         }
 
         // Next channel in "Up Next"
-        if(ALL_FIRST_IN_LINE_JOBS?.length && !parseBool(Settings.first_in_line_none))
-            return GetNextStreamer.cachedStreamer = (null
-                ?? ALL_CHANNELS.find(channel => channel?.name?.unlike(except) && parseURL(channel?.href)?.pathname?.equals(parseURL(ALL_FIRST_IN_LINE_JOBS[0]).pathname))
-                ?? {
-                    from: 'GET_NEXT_STREAMER',
-                    href: parseURL(ALL_FIRST_IN_LINE_JOBS[0]).href,
-                    name: parseURL(ALL_FIRST_IN_LINE_JOBS[0]).pathname.slice(1).split('/').shift(),
-                }
-            );
+        // Always the job's own URL: the sidebar channel's plain href dropped the job's search, so `redo` was lost once Stay Live added `obit` (owner KI)
+        if(ALL_FIRST_IN_LINE_JOBS?.length && !parseBool(Settings.first_in_line_none)) {
+            const job = parseURL(ALL_FIRST_IN_LINE_JOBS[0])
+                , channel = ALL_CHANNELS.find(channel => channel?.name?.unlike(except) && parseURL(channel?.href)?.pathname?.equals(job.pathname));
+
+            return GetNextStreamer.cachedStreamer = {
+                from: 'GET_NEXT_STREAMER',
+                href: job.href,
+                name: channel?.name ?? job.pathname.slice(1).split('/').shift(),
+            };
+        }
 
         if(parseBool(Settings.stay_live) && defined(GetNextStreamer.cachedStreamer))
             return GetNextStreamer.cachedStreamer;
