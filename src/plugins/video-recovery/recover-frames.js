@@ -6,7 +6,18 @@
 import { plugin } from '../../lib/plugins.js';
 
 // The feature's state; init() resets it whenever the page (re)initializes
-let SECONDS_VIDEO_PAUSED_UNSAFELY, VIDEO_CREATION_TIME, TOTAL_VIDEO_FRAMES, PAGE_HAS_FOCUS, VIDEO_OVERRIDE, FRAME_HASH_ALLOWED, PREVIOUS_FRAME_HASH;
+let SECONDS_VIDEO_PAUSED_UNSAFELY, STALLED_SINCE, LAST_RECOVERY_ATTEMPT, VIDEO_CREATION_TIME, TOTAL_VIDEO_FRAMES, PAGE_HAS_FOCUS, VIDEO_OVERRIDE, FRAME_HASH_ALLOWED, PREVIOUS_FRAME_HASH;
+
+// A slow machine or network still plays a few frames: only a video with no new frames is stalled, each attempt gets a minute, and the page reloads after a minute (#101, #97)
+const RECOVERY_INTERVAL = 60_000, RELOAD_AFTER = 60_000;
+
+/**
+ * Forgets any stall in progress. The last attempt is kept, so a video that keeps freezing still gets one attempt a minute.
+ */
+const resetStall = () => {
+    SECONDS_VIDEO_PAUSED_UNSAFELY = 0;
+    STALLED_SINCE = void null;
+};
 
 plugin({
     id: 'recover_frames',
@@ -16,7 +27,8 @@ plugin({
      * Initializes the state and constants for the video frame recovery system.
      */
     init() {
-        SECONDS_VIDEO_PAUSED_UNSAFELY = 0;
+        resetStall();
+        LAST_RECOVERY_ATTEMPT = void null;
         VIDEO_CREATION_TIME = void null;
         TOTAL_VIDEO_FRAMES = void null;
         PAGE_HAS_FOCUS = document.visibilityState.equals('visible');
@@ -61,22 +73,30 @@ plugin({
         if(!STREAMER.live && !/\/videos?\//i.test(location.pathname))
             return StopWatch.stop('recover_frames');
 
-        // The video is stalling: either stuck on the same frame, or lagging behind 15 frames
+        // The video is stalling: no new frames since the last check (a slow video that still makes frames is playing)
         if(true
             && (false
                 || (creationTime !== VIDEO_CREATION_TIME)
                 || (PREVIOUS_FRAME_HASH === cframe())
             )
-            && (false
-                || (totalVideoFrames === TOTAL_VIDEO_FRAMES)
-                || (totalVideoFrames - TOTAL_VIDEO_FRAMES < 15)
-            )
+            && (totalVideoFrames === TOTAL_VIDEO_FRAMES)
         ) {
-            if(SECONDS_VIDEO_PAUSED_UNSAFELY > 0 && !(SECONDS_VIDEO_PAUSED_UNSAFELY % 5))
-                $warn(`The video has been stalling for ${ SECONDS_VIDEO_PAUSED_UNSAFELY }s`, { VIDEO_CREATION_TIME, TOTAL_VIDEO_FRAMES, SECONDS_VIDEO_PAUSED_UNSAFELY }, "Frames fallen behind:", totalVideoFrames - TOTAL_VIDEO_FRAMES);
+            const now = Date.now();
 
-            // Give each recovery attempt 10s before the next one (#31)
-            if(SECONDS_VIDEO_PAUSED_UNSAFELY > 5 && !(SECONDS_VIDEO_PAUSED_UNSAFELY % 10)) {
+            STALLED_SINCE ??= now;
+
+            // Seconds on the clock, not checks: a busy page runs fewer checks
+            const before = SECONDS_VIDEO_PAUSED_UNSAFELY
+                , seconds = SECONDS_VIDEO_PAUSED_UNSAFELY = Math.floor((now - STALLED_SINCE) / 1000);
+
+            // Once per 5s mark, even when a slow check skips past it
+            if(Math.floor(seconds / 5) > Math.floor(before / 5))
+                $warn(`The video has been stalling for ${ seconds }s`, { VIDEO_CREATION_TIME, TOTAL_VIDEO_FRAMES, SECONDS_VIDEO_PAUSED_UNSAFELY }, "Frames fallen behind:", totalVideoFrames - TOTAL_VIDEO_FRAMES);
+
+            // The first attempt after 5s, then at most one a minute (#31, #101)
+            if(seconds > 5 && (nullish(LAST_RECOVERY_ATTEMPT) || now - LAST_RECOVERY_ATTEMPT >= RECOVERY_INTERVAL)) {
+                LAST_RECOVERY_ATTEMPT = now;
+
                 __RecoverFrames_Embed__:
                 if(parseBool(Settings.recover_frames__allow_embed)) {
                     $warn(`Attempting to override the video`);
@@ -157,8 +177,6 @@ plugin({
             TOTAL_VIDEO_FRAMES = totalVideoFrames;
             PREVIOUS_FRAME_HASH = cframe();
 
-            ++SECONDS_VIDEO_PAUSED_UNSAFELY;
-
             video.stalling = true;
         }
         // The video is playing
@@ -171,10 +189,10 @@ plugin({
             video.stalling = false;
 
             // Reset the timer whenever the video is recovered
-            return SECONDS_VIDEO_PAUSED_UNSAFELY = 0;
+            return resetStall();
         }
 
-        if(SECONDS_VIDEO_PAUSED_UNSAFELY > 30)
+        if(Date.now() - STALLED_SINCE > RELOAD_AFTER)
             ReloadPage();
 
         StopWatch.stop('recover_frames');
@@ -184,7 +202,11 @@ plugin({
      * Initializes the frame recovery feature by setting up a page visibility listener and registering the recovery job.
      */
     setup() {
-        $.on('visibilitychange', event => PAGE_HAS_FOCUS = document.visibilityState.equals('visible'));
+        // A stall doesn't carry across a trip to the background: the clock would count the time away (#97)
+        $.on('visibilitychange', event => {
+            PAGE_HAS_FOCUS = document.visibilityState.equals('visible');
+            resetStall();
+        });
 
         RegisterJob('recover_frames');
 
