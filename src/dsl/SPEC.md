@@ -1,6 +1,6 @@
 # TTV DSL — Language Specification
 
-**Language version 2.2.1.** TTV DSL is the script language of the **TTV Tools** browser
+**Language version 2.3.0.** TTV DSL is the script language of the **TTV Tools** browser
 extension. A script tells the extension what to do in Twitch chat: "every five minutes, post
 one of these lines", or "when someone types `!hello`, say hi back". You do not need to know
 JavaScript to write one.
@@ -1221,6 +1221,26 @@ await (.message is SOMETHING)
 - **A message with no visible text is not sent.** If the text is empty or only spaces,
   nothing is sent. So `REPLY ""` does nothing, on purpose.
 
+**`POST?` asks first.** Put `?` right after `POST`, with no space. TTV Tools shows the
+message to the viewer and sends it only if they click **Send**:
+
+```ttv
+await (.raider is SOMETHING)
+    POST? `!so ${ .raider }`     // the viewer sees it first, then clicks Send or Skip
+```
+
+- **Skip**, or no answer within a minute, sends nothing.
+- The script does not wait for the answer. The lines after `POST?` run at once, and so does
+  every other part of the script. If the viewer clicks **Send** later, the message is sent
+  then.
+- If the script stops before the viewer answers, the question closes and nothing is sent.
+- At most 3 questions can wait at once. A 4th `POST?` is skipped, with a warning in the log.
+- An empty message is skipped without asking, as with `POST`.
+- Only `POST` can ask. `REPLY?` and other verbs with a `?` are errors.
+- `POST ?` (with a space) is an error. So is a `?` anywhere else in the script, except inside
+  text, a template or a comment, like the duration pattern `"hh?:mm:ss"` (§7.11).
+- A host that cannot ask the viewer makes `POST?` an error when the line runs.
+
 ### 8.9 Lines that stand alone
 
 Only these may be a line on their own:
@@ -1778,6 +1798,10 @@ await * with (#live is true)
 ```
 
 ---
+
+## New in version 2.3.0
+
+- `POST?`: ask the viewer before sending (§8.8).
 
 ## New in version 2.2.1
 

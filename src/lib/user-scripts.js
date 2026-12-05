@@ -111,7 +111,7 @@ export function createUserScripts({ DSL, storage, env, frame, log }) {
 
         const say = prefix(meta)
             , logger = { log: message => log.log(say(message)), warn: message => log.warn(say(message)), error: message => log.error(say(message)) }
-            , adapter = createAdapter({ ...env, logger })
+            , adapter = createAdapter({ ...env, logger, plugin: { name: meta.name ?? meta.id } })
             , runtime = DSL.createRuntime({ ...adapter.options, settings: settingValues(meta, stored) })
             , detach = adapter.attach(runtime);
 

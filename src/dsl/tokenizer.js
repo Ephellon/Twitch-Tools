@@ -873,6 +873,15 @@ if(typeof require === 'function' && typeof module === 'object') {
                 }
             }
 
+            // `POST?` — the `?` belongs to the word only when glued to it. The parser decides
+            // whether the word may ask; the tokenizer only keeps the two together.
+            if(isUpper && '?' === this.#source[this.#index]) {
+                this.#index += 1;
+                this.#emit(TokenType.VERB_ASK, start, this.#index, word);
+
+                return;
+            }
+
             this.#emit(TokenType.IDENT, start, this.#index, word, { isUpper });
         }
 
@@ -918,6 +927,9 @@ if(typeof require === 'function' && typeof module === 'object') {
 
                 return;
             }
+
+            if('?' === this.#source[start])
+                this.#fail('This "?" is out of place. A "?" goes only right after `POST`, with no space: `POST? "hi"`', start, start + 1);
 
             this.#fail(`Unexpected character ${ JSON.stringify(this.#source[start]) }`, start, start + 1);
         }

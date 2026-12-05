@@ -587,6 +587,27 @@ that changes what an existing v2 script does.
     has nothing to escape. Write "\\" to show a "\"` (was `Trailing "\" at end of input`;
     wording by the Manager, owner's call).
 
+## C.4d Added in v2.3.0
+
+- **`POST?` — ask first** (C.5 proposal, owner: "POST?: work"). The `?` is glued to the verb,
+  so `POST?` is one token (`VERB_ASK`); the parser accepts it only at the start of a line,
+  and only for `POST` (`ASKING_VERBS`). `REPLY?` was left out on purpose: each asking verb
+  is one more kind of dialog, and that is the owner's call.
+- **It never blocks.** `runtime.ask` hands the question to the host's `confirm` hook and
+  returns. `dispatch` awaits handlers one by one, so a handler that waited for a person
+  would hold up every other handler for up to a minute. The send runs later, outside any
+  turn, so it spends no steps.
+- **Only a `true` answer sends.** `false`, `null` (the extension's timed-out dialog) and a
+  failed hook all send nothing; a failed hook is reported once.
+- **Stopping the script closes the question.** The hook gets an `AbortSignal` that aborts on
+  stop, so the host can close its dialog; otherwise a **Send** clicked after the stop would
+  silently do nothing (Manager's call). The log says `POST? not sent: the script stopped`.
+- **The dialog is full page, with a 60-second timer** (owner's pick of three: a corner strip,
+  no timer, or full page). In TTV Tools it is `confirm.page` in `ext/polyfill.js`.
+- **At most 3 open questions** per script, so a busy handler cannot stack dialogs faster
+  than one viewer can answer them.
+- A `?` anywhere else is still a lexical error, now with a message that points to `POST?`.
+
 ## C.5 Still open
 
 - **`DISCORD` is unimplemented.** `idea.ttv` uses it; the runtime does not register it. A
@@ -594,8 +615,9 @@ that changes what an existing v2 script does.
 
 ## C.6 Settled — do not reopen by accident
 
-- **`+` and `?` are reserved** for a later, distinct use. They will not become shorthands for
-  `SOMETHING` / `NOTHING`.
+- **`+` is reserved** for a later, distinct use, and **`?` has one use: `POST?`** (v2.3.0).
+  Neither will become a shorthand for `SOMETHING` / `NOTHING`. A fallback operator
+  (`a ? b`) was considered for C.5 and rejected for being too close to that shorthand.
 - **Error recovery stays per line** (A.16).
 - **`where` and `|` bind tighter than `is` / `in`** (A.3). Easy to mistake for a bug; it is
   not one.

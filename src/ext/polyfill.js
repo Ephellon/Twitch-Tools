@@ -6500,6 +6500,55 @@ confirm.timed ??= (message = '', milliseconds = 60_000, pausable = false) => {
     return response;
 };
 
+/**
+ * Displays a full-page confirmation message with a timer; no answer is a "no" (null)
+ * An aborted `signal` closes the message as a "no" (or skips it, while it waits its turn)
+ * @simply confirm.page(message:string?, milliseconds:number?, signal:AbortSignal?) → boolean | null
+ */
+confirm.page ??= (message = '', milliseconds = 60_000, signal = null) => {
+    if(signal?.aborted)
+        return when.null;
+
+    if(confirm.done.contains(message))
+        return confirm.done.fetch(message);
+
+    if($.defined('.tt-confirm'))
+        return when(() => $.nullish('.tt-confirm')).then(() => confirm.page(message, milliseconds, signal));
+
+    let response = confirm(message),
+        container = $('.tt-confirm');
+
+    if(nullish(container))
+        return when.void;
+
+    if(container.classList.contains('tt-timed'))
+        return response;
+
+    container.classList.add('tt-timed');
+    $('.tt-confirm-header', container).append(
+        furnish('span.tt-confirm-time', { due: (+new Date) + milliseconds }, toTimeString(milliseconds))
+    );
+
+    let intervalID = setInterval(() => {
+        let time = $('.tt-confirm-time', container),
+            due = parseInt(time?.getAttribute('due')),
+            milliseconds = (+new Date(due) - (+new Date));
+
+        if(nullish(time))
+            return clearInterval(intervalID);
+
+        time.closest('.tt-confirm-container').setAttribute('tt-time-left', time.innerText = toTimeString((milliseconds < 0? 0: milliseconds), 'clock').replace(/^[0:]+(?<!$)/, ''));
+        time.setAttribute('tt-done', milliseconds < 0);
+    }, 250);
+
+    container.dataset.intervalId = intervalID;
+
+    signal?.addEventListener('abort', () => container.isConnected && $('button.deny', container)?.disregard(), { once: true });
+
+    confirm.done.deposit(message, response);
+    return response;
+};
+
 /***
  *      _____                           _
  *     |  __ \                         | |

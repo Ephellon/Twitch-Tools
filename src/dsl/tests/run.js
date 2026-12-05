@@ -39,6 +39,7 @@ const TESTS = [
     'tokenizer.test.js',
     'parser.test.js',
     'runtime.test.js',
+    'ask.test.js',
     'v2.test.js',
     'realistic.test.js',
     'host.test.js',

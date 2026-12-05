@@ -55,6 +55,7 @@ context.stop();                               // cancels every timer and handler
 | `random` | `Math.random` | `[0, 1)`, for `any from`. |
 | `logger` | `console` | `{ log, warn, error }`. |
 | `limits` | `{ steps: 100000, wallMs: 30000 }` | per-turn budget. |
+| `confirm` | none | `(text, { verb, channel, signal }) → Promise<boolean>`: asks the viewer whether to send a `POST?` message (§5). `signal` is an `AbortSignal` that aborts when the script stops. Without it, `POST?` fails when its line runs. |
 
 `createRuntime` throws — before any script runs — when a `jsPermissions` value is not on
 the permission list, when a bound function has no entry in `jsPermissions`, or when a
@@ -122,6 +123,21 @@ Useful context fields:
 | `context.runtime` | the runtime (for `logger`, `now()`) |
 
 A blank message is skipped by the defaults; custom verbs should do the same.
+
+**`POST?`** calls the `confirm` option with the message text, then calls the `POST` verb only
+if it resolves to `true`. The runtime does not wait for it: the handler returns at once, and
+other handlers keep running. `false`, `null`, a rejection, or a script stopped meanwhile sends
+nothing. When the script stops, `signal` aborts: close the question then, so a late **Send**
+can't silently do nothing. The runtime never asks about an empty message, and keeps at most
+3 questions open per script. `runtime.openQuestions` counts the open ones; `await
+runtime.answered()` waits for them all (for tests).
+
+In TTV Tools, `dsl-host.js` wires `confirm` to the global `confirm.page` (`ext/polyfill.js`):
+a full-page question with a 60-second timer and **Send** / **Skip** buttons; no answer is a
+Skip, and an aborted `signal` closes it as a Skip. The dialog is titled `<plugin name> — TTV
+Tools`, says the script "Wants to... Send messages on your behalf" (linking to the User
+Scripts wiki), and quotes the message as text. Each question is made unique, because
+`confirm` reuses the answer to an identical message for a minute.
 
 ## 6. Permissions
 

@@ -382,8 +382,10 @@ globalThis.TTV_DSL ??= {};
          * @param {String} verb
          * @param {?Object} argument
          * @param {Object} loc
+         * @param {Boolean} [ask = false] - `POST?`: ask the viewer before sending. Left off
+         *   the node when false, so a plain verb's shape is unchanged.
          */
-        verbStatement: (verb, argument, loc) => node(NodeType.VerbStatement, { verb, argument }, loc),
+        verbStatement: (verb, argument, loc, ask = false) => node(NodeType.VerbStatement, (ask ? { verb, argument, ask } : { verb, argument }), loc),
 
         /**
          * @param {String} operator

@@ -35,7 +35,7 @@ if(typeof require === 'function' && typeof module === 'object')
     require('./errors.js');
 
 (() => {
-    const { DSLRuntimeError, DSLLimitError, DSLPermissionError } = globalThis.TTV_DSL.errors;
+    const { DSLError, DSLRuntimeError, DSLLimitError, DSLPermissionError } = globalThis.TTV_DSL.errors;
 
     const MS_PER_SECOND = 1000;
     const MS_PER_MINUTE = 60 * MS_PER_SECOND;
@@ -49,6 +49,9 @@ if(typeof require === 'function' && typeof module === 'object')
      * every healthy script while still letting a tight loop inside one handler run for the
      * full allowance. */
     const DEFAULT_LIMITS = Object.freeze({ steps: 100000, wallMs: 30000 });
+
+    /** How many `POST?` questions one script may have waiting for the viewer at once. */
+    const MAX_OPEN_QUESTIONS = 3;
 
     /** `mm:ss`, `hh:mm:ss`, or a suffixed shorthand like `90s` / `5m` / `2h`. */
     const DURATION_CLOCK = /^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/;
@@ -611,6 +614,10 @@ if(typeof require === 'function' && typeof module === 'object')
      *   is refused here, before a script can run.
      * @param {Array<String>} [options.permissions] - extra permissions for the list, added
      *   to {@link DEFAULT_PERMISSIONS}
+     * @param {Function} [options.confirm] - `(text, { verb, channel, signal }) → Promise<Boolean>`:
+     *   shows the viewer a message a `POST?` wants to send, and resolves `true` only if they
+     *   chose to send it. `signal` (an `AbortSignal`) aborts when the script stops: close the
+     *   question then. Without it, `POST?` fails when its line runs.
      * @return {Object}
      */
     const createRuntime = ({
@@ -626,6 +633,7 @@ if(typeof require === 'function' && typeof module === 'object')
         jsPermissions = {},
         permissions: extraPermissions = [],
         settings = {},
+        confirm = null,
     } = {}) => {
         const catalog = Object.freeze(new Set([...DEFAULT_PERMISSIONS, ...extraPermissions]));
 
@@ -676,6 +684,9 @@ if(typeof require === 'function' && typeof module === 'object')
             , startedAt = wallClock();
 
         const registry = Object.assign({ TWITCH: createTwitchRealm() }, realms);
+
+        // The `POST?` questions still waiting for the viewer
+        const asking = new Set();
 
         const runtime = {
             sink,
@@ -849,6 +860,94 @@ if(typeof require === 'function' && typeof module === 'object')
                     throw new DSLRuntimeError(`Unknown verb ${ JSON.stringify(name) }. Registered verbs: ${ Object.keys(runtime.verbs).join(', ') }`, loc);
 
                 return verb(context, value, loc);
+            },
+
+            /** `POST?`: asks the viewer first, and sends only if they say yes.
+             *
+             * Returns at once. The question is left open in the background, so a waiting
+             * `POST?` spends no steps and holds up no other handler; the lines after it run
+             * straight away. A "no", no answer, or a script stopped meanwhile sends nothing;
+             * stopping the script also aborts the `signal` the host got, so it can close the question.
+             * @param {String} name - the verb, always `POST` today
+             * @param {object} context
+             * @param {*} value
+             * @param {object} [loc]
+             * @return {Boolean} whether a question was asked
+             * @throws {DSLRuntimeError} when the host cannot ask
+             */
+            ask(name, context, value, loc) {
+                if(typeof confirm !== 'function')
+                    throw new DSLRuntimeError(`\`${ name }?\` asks the viewer first, but this host can't ask. Write \`${ name }\` to send without asking`, loc);
+
+                if(typeof runtime.verbs[name] !== 'function')
+                    throw new DSLRuntimeError(`Unknown verb ${ JSON.stringify(name) }. Registered verbs: ${ Object.keys(runtime.verbs).join(', ') }`, loc);
+
+                const text = (null == value ? '' : String(value));
+
+                // Nothing to show, so nothing to ask: the same rule as a plain `POST`.
+                if(/^\s*$/.test(text)) {
+                    logger.warn(`${ name }? skipped: the message is empty`);
+
+                    return false;
+                }
+
+                // A busy handler must not stack up questions faster than one viewer can answer.
+                if(asking.size >= MAX_OPEN_QUESTIONS) {
+                    logger.warn(`${ name }? skipped: ${ MAX_OPEN_QUESTIONS } questions are already waiting for an answer`);
+
+                    return false;
+                }
+
+                // Stopping the script closes the question: the host gets a standard `AbortSignal`
+                const closer = new AbortController()
+                    /** Aborts the host's question when the script stops. */
+                    , close = () => closer.abort();
+
+                context.signal?.onAbort(close);
+
+                const question = Promise.resolve()
+                    .then(() => confirm(text, { verb: name, channel: (context.channel?.name ?? null), signal: closer.signal }))
+                    .then(answer => {
+                        if(context.signal?.aborted) {
+                            logger.log(`${ name }? not sent: the script stopped`);
+
+                            return false;
+                        }
+
+                        if(true !== answer) {
+                            logger.log(`${ name }? not sent: the viewer didn't click Send`);
+
+                            return false;
+                        }
+
+                        return runtime.verbs[name](context, value, loc);
+                    })
+                    .catch(error => {
+                        const failure = (error instanceof DSLError ? error : new DSLRuntimeError(`${ name }? failed: ${ error?.message ?? error }`, loc));
+
+                        logger.error(failure.codeFrame ? failure.codeFrame() : failure);
+                    })
+                    .finally(() => {
+                        context.signal?.forget(close);
+                        asking.delete(question);
+                    });
+
+                asking.add(question);
+
+                return true;
+            },
+
+            /** Resolves once every open `POST?` question has been answered.
+             * @return {Promise<void>}
+             */
+            async answered() {
+                while(asking.size)
+                    await Promise.allSettled([...asking]);
+            },
+
+            /** @return {Number} how many `POST?` questions are waiting for the viewer */
+            get openQuestions() {
+                return asking.size;
             },
 
             /** Navigates. Delegates to the realm that owns the target. */

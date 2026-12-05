@@ -1215,6 +1215,11 @@ if(typeof require === 'function' && typeof module === 'object') {
 
                 const value = (argument ? await argument(context) : null);
 
+                // `POST?` hands the message to the viewer and returns at once; the send, if
+                // any, happens when they answer (runtime.ask).
+                if(node.ask)
+                    return runtime.ask(node.verb, context, value, node.loc);
+
                 return runtime.invokeVerb(node.verb, context, value, node.loc);
             };
         },

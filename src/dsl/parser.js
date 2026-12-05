@@ -116,6 +116,9 @@ if(typeof require === 'function' && typeof module === 'object') {
      * code, and a host asking the viewer to allow them needs something to show. */
     const DESCRIBED_ACTIONS = new Set(['write', 'eval']);
 
+    /** Verbs that may be written with a `?` to ask the viewer before they run (`POST?`). */
+    const ASKING_VERBS = new Set(['POST']);
+
     /** The one diagnostic the tokenizer can no longer produce for `:`, now that a bare colon
      * is a real token. Spelled out here because the parser is the only place that knows all
      * four readings were on the table. */
@@ -556,6 +559,9 @@ if(typeof require === 'function' && typeof module === 'object') {
 
             if(TokenType.IDENT === token.type && token.isUpper)
                 return this.#parseVerbStatement(token);
+
+            if(TokenType.VERB_ASK === token.type)
+                return this.#parseVerbStatement(token, true);
 
             return this.#parseExpressionStatement(token);
         }
@@ -1273,8 +1279,16 @@ if(typeof require === 'function' && typeof module === 'object') {
             return AST.gotoStatement(target, span(token.loc, target.loc));
         }
 
-        /** `POST <argument>` / `REPLY <argument>` / any registered verb. */
-        #parseVerbStatement(token) {
+        /** `POST <argument>` / `REPLY <argument>` / any registered verb, or `POST? <argument>`.
+         * @param {Object} token
+         * @param {Boolean} [ask = false] - the verb was written `POST?`
+         */
+        #parseVerbStatement(token, ask = false) {
+            // Only `POST` asks first. `REPLY?` and host verbs are left out on purpose: each
+            // new asking verb is a new dialog, and that is the owner's call, not the host's.
+            if(ask && !ASKING_VERBS.has(token.value))
+                return this.#fail(`\`${ token.value }?\` can't ask first. Only \`POST?\` can. Write \`${ token.value }\`, without the "?"`, token);
+
             this.#next();
 
             let argument = null;
@@ -1284,7 +1298,7 @@ if(typeof require === 'function' && typeof module === 'object') {
 
             this.#expect(TokenType.NEWLINE, 'end of line');
 
-            return AST.verbStatement(token.value, argument, span(token.loc, (argument ?? token).loc));
+            return AST.verbStatement(token.value, argument, span(token.loc, (argument ?? token).loc), ask);
         }
 
         /** Keyword -> handler. Declared as a field so `this` stays bound through dispatch. */
@@ -1665,6 +1679,11 @@ if(typeof require === 'function' && typeof module === 'object') {
 
             if(TokenType.DECLARE === token.type || TokenType.SWAP === token.type)
                 return this.#fail(`\`${ token.lexeme }\` must be on a line of its own, after one name: \`name ${ TokenType.SWAP === token.type ? '<-> other' : '<- value' }\`. To bind inside an expression, use \`->\``, token);
+
+            if(TokenType.VERB_ASK === token.type)
+                return this.#fail((ASKING_VERBS.has(token.value)
+                    ? `\`${ token.lexeme }\` must be on a line of its own. It can't be part of a value`
+                    : 'This "?" is out of place. A "?" goes only right after `POST`, with no space: `POST? "hi"`'), token);
 
             return this.#fail(`Expected an expression, found ${ this.#describe(token) }`);
         }

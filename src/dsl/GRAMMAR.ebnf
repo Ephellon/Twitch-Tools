@@ -1,5 +1,5 @@
 (* ==========================================================================
-   TTV DSL - grammar v2.2.1
+   TTV DSL - grammar v2.3.0
    Companion to dsl/SPEC.md. ISO-style EBNF.
 
      =    definition        |    alternation      { }  zero or more
@@ -138,7 +138,12 @@ goto_stmt      = "goto" , expression , NEWLINE ;
 (* UPPER_IDENT in statement position is a verb. The same token inside an
    expression is an identifier - the decision is positional, which is what
    keeps the host's verb registry open. The argument is optional. *)
-verb_stmt      = UPPER_IDENT , [ expression ] , NEWLINE ;
+verb_stmt      = UPPER_IDENT , [ expression ] , NEWLINE
+               | ASK_VERB , [ expression ] , NEWLINE ;
+
+(* (v2.3) "POST?": ask the viewer before sending. The "?" is glued to the
+   word, so it is one token. Only POST may ask; any other ASK_VERB, an
+   ASK_VERB inside an expression, and a "?" anywhere else are errors. *)
 
 (* (v2.1) A function is a verb the script defines. FUNC_NAME is an UPPER_IDENT
    that some define_stmt in the script names - the parser collects those names
@@ -495,6 +500,7 @@ context_sel    = "." , IDENT ;
   PATH        = [A-Za-z0-9_.-]+        [* channel names and realm snowflakes *]
   IDENT       = [A-Za-z_][A-Za-z0-9_]*
   UPPER_IDENT = [A-Z][A-Z0-9_]*        [* an IDENT flagged isUpper *]
+  ASK_VERB    = UPPER_IDENT "?"         [* (v2.3) no space; only "POST?" parses *]
 
   KEYWORD     = await | with | using | if | goto | any | from
               | where | of | is | in | and | or | not | true | false

@@ -174,6 +174,11 @@ if(typeof require === 'function' && typeof module === 'object') {
                 return 'identifier';
             }
 
+            // `POST?` is one verb; the `?` is part of its name, not punctuation.
+            case TokenType.VERB_ASK: {
+                return 'verb';
+            }
+
             default: {
                 break;
             }

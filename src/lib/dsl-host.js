@@ -9,6 +9,36 @@ const URL_PATTERN = /\bhttps?:\/\/[^\s<>"']+/gi;
 /** A chat command: `!name` then, optionally, the rest of the line. */
 const COMMAND_PATTERN = /^!([^\s!]+)(?:\s+([\s\S]*))?$/;
 
+/** Where the "Send" link in a `POST?` dialog leads: what asking first means. */
+export const ASK_WIKI_LINK = 'https://github.com/Ephellon/Twitch-Tools/wiki/User-Scripts#post-ask-first';
+
+/** How long a `POST?` dialog waits for the viewer; no answer is a Skip. The owner's pick: full page, 60 s. */
+export const ASK_TIMEOUT = 60_000;
+
+/**
+ * Escapes text for HTML, so chat text in a dialog stays text.
+ * @param {*} text - The text to escape
+ * @returns {string} The escaped text
+ */
+const escapeHTML = text => String(text ?? '').replace(/[&<>"']/g, ($0, $$, $_) => `&#${ $0.charCodeAt(0) };`);
+
+/**
+ * The `confirm.page` message for a `POST?`.
+ * The title is escaped twice: `confirm` reads it with `getAttribute` (one decode), then renders it as HTML.
+ * @param {string} plugin - The script's name
+ * @param {string} text - The message the script wants to send
+ * @param {number} nonce - Makes each question unique; `confirm` reuses the answer to an identical message for a minute
+ * @returns {string} The dialog's HTML
+ */
+export function askMarkup(plugin, text, nonce) {
+    return [
+        `<div controller title="${ escapeHTML(escapeHTML(plugin)) } &mdash; TTV Tools" okay="Send" deny="Skip" data-ask="${ nonce | 0 }"></div>`,
+        `<h2>Wants to...</h2>`,
+        `<ul><li><a href="${ ASK_WIKI_LINK }" target="_blank" rel="noopener">Send</a> messages on your behalf</li></ul>`,
+        `<blockquote>${ escapeHTML(text) }</blockquote>`,
+    ].join('');
+}
+
 /** Every channel property a script can read as `#prop`, and the `STREAMER` getter it comes from. */
 export const CHANNEL_FIELDS = Object.freeze({
     name: 'name',
@@ -100,6 +130,8 @@ export function toRaidEvent(bullet) {
  * @param {Object} [env.clock] - `{ now, setTimeout, clearTimeout }`; real timers when omitted
  * @param {function} [env.random] - `[0, 1)`; `Math.random` when omitted
  * @param {Object} [env.logger] - `{ log, warn, error }`
+ * @param {function} [env.confirm] - `(message, milliseconds, signal) → Promise<boolean | null>`, for `POST?`; the global `confirm.page` when omitted
+ * @param {Object} [env.plugin] - `{ name }` of the script, for the `POST?` dialog
  * @returns {{ options: Object, attach: function }} `createRuntime` options, and `attach(runtime)`
  */
 export function createAdapter(env) {
@@ -202,6 +234,15 @@ export function createAdapter(env) {
         },
     };
 
+    // `POST?`: a full-page question; no dialog to show means no hook, and the line fails when it runs
+    const dialog = env.confirm ?? globalThis.confirm?.page;
+
+    let questions = 0;
+
+    const confirm = (typeof dialog == 'function')
+        ? (text, { signal } = {}) => Promise.resolve(dialog(askMarkup(env.plugin?.name ?? 'A user script', text, ++questions), ASK_TIMEOUT, signal)).then(answer => answer === true)
+        : null;
+
     const datetime = {
         now: () => Date.now(),
         time: () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
@@ -220,6 +261,7 @@ export function createAdapter(env) {
             ...(env.clock ? { clock: env.clock } : {}),
             ...(env.random ? { random: env.random } : {}),
             ...(env.logger ? { logger: env.logger } : {}),
+            ...(confirm ? { confirm } : {}),
         },
 
         /**

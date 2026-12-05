@@ -176,6 +176,9 @@ globalThis.TTV_DSL ??= {};
         /** A bare word. Carries an `isUpper` flag; the *parser* decides verb-vs-constant
          * by position, which keeps the verb registry open-ended. */
         IDENT: 'IDENT',
+        /** `POST?` — an ALL-CAPS word with a `?` glued on: ask the viewer before sending.
+         * `value` is the word without the `?`. Only legal at the start of a line. */
+        VERB_ASK: 'VERB_ASK',
     });
 
     /** Reserved words, mapped to their token type.
