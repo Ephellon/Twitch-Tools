@@ -17597,13 +17597,24 @@ let Initialize = async(START_OVER = false) => {
      *
      *
      */
+    // A slow machine or network still plays a few frames: only a video with no new frames is stalled, each attempt gets a minute, and the page reloads after a minute (#101, #97)
     let SECONDS_VIDEO_PAUSED_UNSAFELY = 0,
+        STALLED_SINCE,
+        LAST_RECOVERY_ATTEMPT,
+        RECOVERY_INTERVAL = 60_000,
+        RELOAD_AFTER = 60_000,
         VIDEO_CREATION_TIME,
         TOTAL_VIDEO_FRAMES,
         PAGE_HAS_FOCUS = document.visibilityState.equals("visible"),
         VIDEO_OVERRIDE = false,
         FRAME_HASH_ALLOWED = ((navigator.deviceMemory ?? 0) > 1),
         PREVIOUS_FRAME_HASH;
+
+    // Forgets any stall in progress. The last attempt is kept, so a video that keeps freezing still gets one attempt a minute
+    function ResetStall() {
+        SECONDS_VIDEO_PAUSED_UNSAFELY = 0;
+        STALLED_SINCE = void null;
+    }
 
     Handlers.recover_frames = () => {
         new StopWatch('recover_frames');
@@ -17637,21 +17648,30 @@ let Initialize = async(START_OVER = false) => {
         if(!STREAMER.live && !/\/videos?\//i.test(location.pathname))
             return StopWatch.stop('recover_frames');
 
-        // The video is stalling: either stuck on the same frame, or lagging behind 15 frames
+        // The video is stalling: no new frames since the last check (a slow video that still makes frames is playing)
         if(true
             && (false
                 || (creationTime !== VIDEO_CREATION_TIME)
                 || (PREVIOUS_FRAME_HASH === cframe())
             )
-            && (false
-                || (totalVideoFrames === TOTAL_VIDEO_FRAMES)
-                || (totalVideoFrames - TOTAL_VIDEO_FRAMES < 15)
-            )
+            && (totalVideoFrames === TOTAL_VIDEO_FRAMES)
         ) {
-            if(SECONDS_VIDEO_PAUSED_UNSAFELY > 0 && !(SECONDS_VIDEO_PAUSED_UNSAFELY % 5))
-                $warn(`The video has been stalling for ${ SECONDS_VIDEO_PAUSED_UNSAFELY }s`, { VIDEO_CREATION_TIME, TOTAL_VIDEO_FRAMES, SECONDS_VIDEO_PAUSED_UNSAFELY }, 'Frames fallen behind:', totalVideoFrames - TOTAL_VIDEO_FRAMES);
+            let now = Date.now();
 
-            if(SECONDS_VIDEO_PAUSED_UNSAFELY > 5 && !(SECONDS_VIDEO_PAUSED_UNSAFELY % 3)) {
+            STALLED_SINCE ??= now;
+
+            // Seconds on the clock, not checks: a busy page runs fewer checks
+            let before = SECONDS_VIDEO_PAUSED_UNSAFELY,
+                seconds = SECONDS_VIDEO_PAUSED_UNSAFELY = Math.floor((now - STALLED_SINCE) / 1000);
+
+            // Once per 5s mark, even when a slow check skips past it
+            if(Math.floor(seconds / 5) > Math.floor(before / 5))
+                $warn(`The video has been stalling for ${ seconds }s`, { VIDEO_CREATION_TIME, TOTAL_VIDEO_FRAMES, SECONDS_VIDEO_PAUSED_UNSAFELY }, 'Frames fallen behind:', totalVideoFrames - TOTAL_VIDEO_FRAMES);
+
+            // The first attempt after 5s, then at most one a minute (#101)
+            if(seconds > 5 && (nullish(LAST_RECOVERY_ATTEMPT) || now - LAST_RECOVERY_ATTEMPT >= RECOVERY_INTERVAL)) {
+                LAST_RECOVERY_ATTEMPT = now;
+
                 __RecoverFrames_Embed__:
                 if(parseBool(Settings.recover_frames__allow_embed)) {
                     $warn(`Attempting to override the video`);
@@ -17732,8 +17752,6 @@ let Initialize = async(START_OVER = false) => {
             TOTAL_VIDEO_FRAMES = totalVideoFrames;
             PREVIOUS_FRAME_HASH = cframe();
 
-            ++SECONDS_VIDEO_PAUSED_UNSAFELY;
-
             video.stalling = true;
         }
         // The video is playing
@@ -17746,10 +17764,10 @@ let Initialize = async(START_OVER = false) => {
             video.stalling = false;
 
             // Reset the timer whenever the video is recovered
-            return SECONDS_VIDEO_PAUSED_UNSAFELY = 0;
+            return ResetStall();
         }
 
-        if(SECONDS_VIDEO_PAUSED_UNSAFELY > 15)
+        if(Date.now() - STALLED_SINCE > RELOAD_AFTER)
             ReloadPage();
 
         StopWatch.stop('recover_frames');
@@ -17758,7 +17776,11 @@ let Initialize = async(START_OVER = false) => {
 
     __RecoverFrames__:
     if(parseBool(Settings.recover_frames)) {
-        $.on('visibilitychange', event => PAGE_HAS_FOCUS = document.visibilityState.equals("visible"));
+        // A stall doesn't carry across a trip to the background: the clock would count the time away (#97)
+        $.on('visibilitychange', event => {
+            PAGE_HAS_FOCUS = document.visibilityState.equals("visible");
+            ResetStall();
+        });
 
         RegisterJob('recover_frames');
 

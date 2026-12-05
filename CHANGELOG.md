@@ -44,6 +44,7 @@
 ## Release History
 
 ### Version 5.35.\*
+- [`5.35.6.35`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.35) — Recover Frames: a slow video that still plays is left alone; one fix attempt a minute, and a reload only after a minute of no new frames (#101, #97)
 - [`5.35.6.34`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.34) — Up Next: a **Redo** channel stays a redo when Stay Live moves to it
 - [`5.35.6.33`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.33) — A channel counts as live as soon as the player shows LIVE
 - [`5.35.6.32`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.32) — A channel counts as offline as soon as the player's status pill says OFFLINE
