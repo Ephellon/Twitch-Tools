@@ -11,6 +11,8 @@
  * that cover every character in order, for an editor to colour. It uses the real tokenizer,
  * so it never disagrees with the language about where a token starts — and it never throws:
  * a lexical fault marks the rest of its line `invalid` and scanning resumes on the next.
+ * After `MAX_FAULTS` faults the rest of the script is one `plain` span: past that, colours
+ * only cost time and help nobody.
  * @author Ephellon Grey (GitHub {@link https://github.com/ephellon @ephellon})
  * @module
  */
@@ -36,8 +38,17 @@ if(typeof require === 'function' && typeof module === 'object') {
     /** Every type a span can have. Fixed: an editor's stylesheet may rely on it. */
     const HIGHLIGHT_TYPES = Object.freeze([
         'keyword', 'verb', 'string', 'template', 'number', 'duration', 'selector', 'sigil',
-        'operator', 'comment', 'identifier', 'punctuation', 'whitespace', 'invalid',
+        'operator', 'comment', 'identifier', 'punctuation', 'whitespace', 'invalid', 'plain',
     ]);
+
+    /** How many lexical faults are marked before the rest of the script is left `plain`. */
+    const MAX_FAULTS = 100;
+
+    /** Thrown (and caught by `highlight`) once `MAX_FAULTS` is passed. */
+    const TOO_MANY_FAULTS = Symbol('too many faults');
+
+    /** Faults seen by the current `highlight` call (it is synchronous, so one counter is enough). */
+    let faults = 0;
 
     /** Token types spelled as words that are keywords. Their symbol twins (`<|`, `|`, `~`)
      * share the type, so the lexeme decides. */
@@ -192,6 +203,9 @@ if(typeof require === 'function' && typeof module === 'object') {
             , fault = (tokens instanceof Error ? tokens : null);
 
         if(fault) {
+            if(++faults > MAX_FAULTS)
+                throw TOO_MANY_FAULTS;
+
             const at = from + Math.max(0, Math.min(fault.loc?.start ?? 0, text.length))
                 , lineEnd = source.indexOf('\n', at)
                 , stop = Math.min(to, (lineEnd < 0 ? to : lineEnd));
@@ -311,9 +325,20 @@ if(typeof require === 'function' && typeof module === 'object') {
             , spans = []
             , verbs = new Set([...text.matchAll(/\bdefine\s+([A-Z][A-Z0-9_]*)/g)].map(match => match[1]));
 
+        faults = 0;
+
         try {
             scan(text, 0, text.length, verbs, spans);
-        } catch {
+        } catch(error) {
+            if(TOO_MANY_FAULTS === error) {
+                // Keep what was coloured; the rest is left uncoloured.
+                const at = spans.at(-1)?.end ?? 0;
+
+                push(spans, 'plain', text, at, text.length);
+
+                return spans;
+            }
+
             // A bug here must never reach an editor as an exception: fall back to one plain
             // span, still covering everything.
             spans = (text.length ? [{ type: 'invalid', text, start: 0, end: text.length }] : []);

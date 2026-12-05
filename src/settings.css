@@ -2415,7 +2415,7 @@ code[fill], [code][fill], [type^="code"i][fill] {
 .ttv-dsl-sigil { color: var(--ttv-teal-light) }
 .ttv-dsl-operator, .ttv-dsl-punctuation { color: var(--ttv-grey) }
 .ttv-dsl-comment { color: var(--ttv-grey); font-style: italic }
-.ttv-dsl-identifier, .ttv-dsl-whitespace { color: var(--ttv-white) }
+.ttv-dsl-identifier, .ttv-dsl-whitespace, .ttv-dsl-plain { color: var(--ttv-white) }
 .ttv-dsl-invalid { text-decoration: wavy underline var(--ttv-live-red) }
 
 /* The permission prompt (a page confirm) */

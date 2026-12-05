@@ -319,10 +319,11 @@ Cuts a script into `{ type, text, start, end }` spans for an editor to colour.
 - It **never throws.** It uses the real tokenizer. A lexical fault marks the rest of its line
   `invalid`, and scanning goes on at the next line. Brackets still open at the end of a
   half-typed script are closed virtually, so the line keeps its colours.
+- After 100 faults it stops: the rest of the script is one `plain` span.
 - Code inside a template's `${ }` is coloured as code.
 - `type` is one of a fixed list, exported as `TTV_DSL.HIGHLIGHT_TYPES`: `keyword`, `verb`,
   `string`, `template`, `number`, `duration`, `selector`, `sigil`, `operator`, `comment`,
-  `identifier`, `punctuation`, `whitespace`, `invalid`.
+  `identifier`, `punctuation`, `whitespace`, `invalid`, `plain`.
 - A sigil (`#`, `/`, `@`, `.`, `&`, `+`, `$`) is split from what it names, which is a
   `selector`.
 - An ALL-CAPS word is a `verb` where it starts a line, or when the script `define`s it.

@@ -110,6 +110,18 @@
             assert.deepEqual(of(spans, 'verb'), ['POST', 'POST']);
         });
 
+        it('stops after 100 faults: the rest is one plain span', () => {
+            const spans = covers('POST "x\n'.repeat(150));
+
+            assert.equal(of(spans, 'invalid').length, 100);
+            assert.equal(of(spans, 'plain').length, 1);
+            assert.equal(spans.at(-1).type, 'plain');
+            assert.ok(spans.at(-1).text.trimStart().startsWith('POST "x'));
+
+            // A fresh call starts counting again.
+            assert.deepEqual(of(covers('POST "broken\n'), 'invalid'), ['"broken']);
+        });
+
         it('colours a half-typed bracket as code, not as an error', () => {
             const spans = covers('await (.message is "hi"');
 

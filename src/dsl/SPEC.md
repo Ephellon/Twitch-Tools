@@ -1783,6 +1783,7 @@ await * with (#live is true)
 
 - Clearer error messages for a comment, badge list, string or template that is never closed,
   for a `)` with no `(` before it, and for a `\` at the very end of a script.
+- Highlighting stops after 100 faults; the rest of the script is one `plain` span.
 
 ## New in version 2.2
 
