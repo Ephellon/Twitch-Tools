@@ -1558,6 +1558,19 @@ const SideNav = {
 };
 
 /**
+ * The first match inside the channel's own player. An offline channel's home page has a second player, in its
+ * "Suggested Channels" carousel, that plays other channels and videos: its LIVE pill isn't this channel's (owner report:
+ * an offline channel read as live and was reloaded until the next timer).
+ * @simply InOwnPlayer(selector:string) → Element?
+ *
+ * @param  {string} selector What to find inside the player
+ * @return {Element?}
+ */
+function InOwnPlayer(selector) {
+    return $.all(`[class*="video-player"i] ${ selector }`).find(element => !element.closest('[class*="home-carousel"i], [data-a-target="home-offline-carousel"i]')) ?? null;
+}
+
+/**
  * The status pill on the player's top bar: `live`, `offline` or `rerun`; `null` when there's none. LIVE is a channel
  * status indicator, OFFLINE and RERUN a media card stat; both stay in the page while the top bar is hidden. Twitch changes
  * it the moment a stream ends, before the rest of the page does.
@@ -1566,7 +1579,7 @@ const SideNav = {
  * @return {string?}
  */
 function PlayerStatus() {
-    const text = $('[class*="video-player"i] :is(.tw-channel-status-text-indicator, .tw-media-card-stat)')?.textContent?.trim()?.toLowerCase() ?? '';
+    const text = InOwnPlayer(':is(.tw-channel-status-text-indicator, .tw-media-card-stat)')?.textContent?.trim()?.toLowerCase() ?? '';
 
     return (/^(live|offline|rerun)$/.test(text)? text: null);
 }
@@ -2450,7 +2463,7 @@ let Initialize = async(START_OVER = false) => {
         },
 
         get live() {
-            const playerCard = $.queryBy(`[class*="video-player"i] [class*="media-card"i]`)?.first;
+            const playerCard = InOwnPlayer(`[class*="media-card"i]`);
             const statusNode = $.queryBy(`[class*="channel"i][class*="status"i]`)?.first;
 
             const liveText =
@@ -2468,7 +2481,8 @@ let Initialize = async(START_OVER = false) => {
             const probe = (statusClasses || liveText || '').toLowerCase();
             const looksOffline = !probe || /\boffline\b/.test(probe) || /\bautohost\b/.test(probe);
 
-            if(SPECIAL_MODE)
+            // Asked now, not at load: the page can leave (or enter) that mode without reloading
+            if($.defined('[data-test-selector="exit-button"i]'))
                 return true;
 
             // The player's own pill answers first: OFFLINE means the stream ended and LIVE means it's on, whatever the rest of
@@ -2488,7 +2502,7 @@ let Initialize = async(START_OVER = false) => {
                     , [class*="channel"i][class*="info"i] [id*="live"i][id*="stream"i]
                     , [class*="channel-root--live"i] [class*="channel-status-info--live"i]
                 `)
-                && $.nullish(`[class*="offline-recommendations"i], [data-test-selector="follow-panel-overlay"i]`)
+                && $.nullish(`[class*="offline-recommendations"i], [data-test-selector="follow-panel-overlay"i], [class*="home-offline-hero"i], [data-a-target="home-offline-carousel"i]`)
                 && !looksOffline
                 && !StreamEnded(location.pathname.split('/')[1])
             );
@@ -2662,7 +2676,7 @@ let Initialize = async(START_OVER = false) => {
         },
 
         get redo() {
-            return PlayerStatus() == 'rerun' || /\brerun\b/i.test($(`[class*="video-player"i] [class*="media-card"i]`)?.textContent?.trim() ?? '');
+            return PlayerStatus() == 'rerun' || /\brerun\b/i.test(InOwnPlayer(`[class*="media-card"i]`)?.textContent?.trim() ?? '');
         },
 
         __shop__: [],
