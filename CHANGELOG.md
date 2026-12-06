@@ -44,6 +44,7 @@
 ## Release History
 
 ### Version 5.35.\*
+- [`5.35.6.36`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.36) — An offline channel stays offline while its **Suggested Channels** carousel plays another live channel (no more reloading it until the next timer)
 - [`5.35.6.35`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.35) — Recover Frames: a slow video that still plays is left alone; one fix attempt a minute, and a reload only after a minute of no new frames (#101, #97)
 - [`5.35.6.34`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.34) — Up Next: a **Redo** channel stays a redo when Stay Live moves to it
 - [`5.35.6.33`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.33) — A channel counts as live as soon as the player shows LIVE
