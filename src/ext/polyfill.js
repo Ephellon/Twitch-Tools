@@ -6503,17 +6503,19 @@ confirm.timed ??= (message = '', milliseconds = 60_000, pausable = false) => {
 /**
  * Displays a full-page confirmation message with a timer; no answer is a "no" (null)
  * An aborted `signal` closes the message as a "no" (or skips it, while it waits its turn)
- * @simply confirm.page(message:string?, milliseconds:number?, signal:AbortSignal?) → boolean | null
+ * A `pausable` timer stops while the pointer is over (or focus is in) the message, like `confirm.timed`
+ * @simply confirm.page(message:string?, milliseconds:number?, signal:AbortSignal?, pausable:boolean?) → boolean | null
  */
-confirm.page ??= (message = '', milliseconds = 60_000, signal = null) => {
+confirm.page ??= (message = '', milliseconds = 60_000, signal = null, pausable = false) => {
+    // `when.null` only means null inside `when.defined`; returned as is, it is a marker, not null
     if(signal?.aborted)
-        return when.null;
+        return Promise.resolve(null);
 
     if(confirm.done.contains(message))
         return confirm.done.fetch(message);
 
     if($.defined('.tt-confirm'))
-        return when(() => $.nullish('.tt-confirm')).then(() => confirm.page(message, milliseconds, signal));
+        return when(() => $.nullish('.tt-confirm')).then(() => confirm.page(message, milliseconds, signal, pausable));
 
     let response = confirm(message),
         container = $('.tt-confirm');
@@ -6536,6 +6538,9 @@ confirm.page ??= (message = '', milliseconds = 60_000, signal = null) => {
 
         if(nullish(time))
             return clearInterval(intervalID);
+
+        if(pausable && $.all('*:is(:hover, :focus-within)').contains(time.closest('.tt-confirm-container')))
+            return time.setAttribute('due', due + 250);
 
         time.closest('.tt-confirm-container').setAttribute('tt-time-left', time.innerText = toTimeString((milliseconds < 0? 0: milliseconds), 'clock').replace(/^[0:]+(?<!$)/, ''));
         time.setAttribute('tt-done', milliseconds < 0);

@@ -13,7 +13,7 @@ let { passed, failed } = await runConformance(createAdapter);
 
 // `POST?`: the extension's own dialog, which the shared suite can't know about
 const checks = {
-    'POST? asks with the global confirm.page: plugin name, Send/Skip, 60 s, closes on stop'() {
+    'POST? asks with plugin name, Send/Skip, 60 s, closes on stop, pauses on hover'() {
         const asked = []
             , adapter = createAdapter({ Chat: {}, STREAMER: {}, USERNAME: 'me', plugin: { name: 'Raid Bot' }, confirm: (...args) => (asked.push(args), Promise.resolve(true)) });
 
@@ -25,8 +25,28 @@ const checks = {
             assert.match(asked[0][0], /title="Raid Bot &mdash; TTV Tools" okay="Send" deny="Skip"/);
             assert.match(asked[0][0], /<h2>Wants to\.\.\.<\/h2>/);
             assert.match(asked[0][0], /<blockquote>hi<\/blockquote>/);
-            assert.deepEqual(asked[0].slice(1), [ASK_TIMEOUT, closer.signal]);
+            assert.deepEqual(asked[0].slice(1), [ASK_TIMEOUT, closer.signal, true]);
         });
+    },
+
+    'POST? uses the global full-page confirm.page, not the silent confirm.timed'() {
+        const saved = globalThis.confirm
+            , used = [];
+
+        globalThis.confirm = Object.assign(() => true, {
+            page: (...args) => (used.push(['page', args.length]), Promise.resolve(true)),
+            timed: () => (used.push(['timed']), Promise.resolve(true)),
+        });
+
+        try {
+            return createAdapter({ Chat: {}, STREAMER: {}, USERNAME: 'me' }).options.confirm('hi')
+                .then(answer => {
+                    assert.equal(answer, true);
+                    assert.deepEqual(used, [['page', 4]]);
+                });
+        } finally {
+            globalThis.confirm = saved;
+        }
     },
 
     'POST? counts only a yes: no and a timed-out dialog (null) are a Skip'() {

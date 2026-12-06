@@ -133,7 +133,8 @@ can't silently do nothing. The runtime never asks about an empty message, and ke
 runtime.answered()` waits for them all (for tests).
 
 In TTV Tools, `dsl-host.js` wires `confirm` to the global `confirm.page` (`ext/polyfill.js`):
-a full-page question with a 60-second timer and **Send** / **Skip** buttons; no answer is a
+a full-page question with a 60-second timer that pauses while the pointer is over it (its
+`pausable` argument), and **Send** / **Skip** buttons; no answer is a
 Skip, and an aborted `signal` closes it as a Skip. The dialog is titled `<plugin name> — TTV
 Tools`, says the script "Wants to... Send messages on your behalf" (linking to the User
 Scripts wiki), and quotes the message as text. Each question is made unique, because

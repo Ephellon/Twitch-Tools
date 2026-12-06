@@ -130,7 +130,7 @@ export function toRaidEvent(bullet) {
  * @param {Object} [env.clock] - `{ now, setTimeout, clearTimeout }`; real timers when omitted
  * @param {function} [env.random] - `[0, 1)`; `Math.random` when omitted
  * @param {Object} [env.logger] - `{ log, warn, error }`
- * @param {function} [env.confirm] - `(message, milliseconds, signal) → Promise<boolean | null>`, for `POST?`; the global `confirm.page` when omitted
+ * @param {function} [env.confirm] - `(message, milliseconds, signal, pausable) → Promise<boolean | null>`, for `POST?`; the global `confirm.page` when omitted
  * @param {Object} [env.plugin] - `{ name }` of the script, for the `POST?` dialog
  * @returns {{ options: Object, attach: function }} `createRuntime` options, and `attach(runtime)`
  */
@@ -240,7 +240,7 @@ export function createAdapter(env) {
     let questions = 0;
 
     const confirm = (typeof dialog == 'function')
-        ? (text, { signal } = {}) => Promise.resolve(dialog(askMarkup(env.plugin?.name ?? 'A user script', text, ++questions), ASK_TIMEOUT, signal)).then(answer => answer === true)
+        ? (text, { signal } = {}) => Promise.resolve(dialog(askMarkup(env.plugin?.name ?? 'A user script', text, ++questions), ASK_TIMEOUT, signal, true)).then(answer => answer === true)
         : null;
 
     const datetime = {

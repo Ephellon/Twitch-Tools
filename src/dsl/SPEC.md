@@ -1229,7 +1229,8 @@ await (.raider is SOMETHING)
     POST? `!so ${ .raider }`     // the viewer sees it first, then clicks Send or Skip
 ```
 
-- **Skip**, or no answer within a minute, sends nothing.
+- **Skip**, or no answer within a minute, sends nothing. The minute pauses while the pointer
+  is over the question.
 - The script does not wait for the answer. The lines after `POST?` run at once, and so does
   every other part of the script. If the viewer clicks **Send** later, the message is sent
   then.

@@ -603,7 +603,9 @@ that changes what an existing v2 script does.
   stop, so the host can close its dialog; otherwise a **Send** clicked after the stop would
   silently do nothing (Manager's call). The log says `POST? not sent: the script stopped`.
 - **The dialog is full page, with a 60-second timer** (owner's pick of three: a corner strip,
-  no timer, or full page). In TTV Tools it is `confirm.page` in `ext/polyfill.js`.
+  no timer, or full page). In TTV Tools it is `confirm.page` in `ext/polyfill.js`. The
+  minute pauses while the pointer is over the question (`pausable`, as `confirm.timed`
+  has), so a viewer still reading it is not cut off.
 - **At most 3 open questions** per script, so a busy handler cannot stack dialogs faster
   than one viewer can answer them.
 - A `?` anywhere else is still a lexical error, now with a message that points to `POST?`.

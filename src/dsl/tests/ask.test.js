@@ -74,6 +74,7 @@
         it('leaves a "?" in text, a template or a comment alone', () => {
             assert.deepEqual(problems('5:00 -> wait_time\nPOST `${ wait_time ~ "hh?:mm:ss" }`\n'), []);
             assert.deepEqual(problems('// ready?\nPOST `ready?`\n'), []);
+            assert.deepEqual(problems('POST "why?"\nPOST \'how?\'\n/* who? */\nPOST `really? ${ USERNAME }`\n'), []);
         });
 
         it('marks the node, and only an asking verb', () => {
