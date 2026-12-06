@@ -1,6 +1,6 @@
 # Example: Dice & Games
 
-> **v6 only.** [[User Scripts]] are in the `v6` pre-release. This script uses TTV DSL **2.2.1**.
+> **v6 only.** [[User Scripts]] are in the `v6` pre-release. This script uses TTV DSL **2.3.0**.
 
 `!roll` (or `!roll 3`, up to ten dice), `!coin` and `!8ball`.
 
