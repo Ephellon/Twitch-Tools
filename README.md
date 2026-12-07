@@ -24,13 +24,13 @@ Some features look up public information on other sites. These requests carry a 
 
 **To erase everything,** remove the extension, then clear twitch.tv's site data. In Chrome: Settings → Privacy and security → Site settings → View permissions and data stored across sites → search `twitch.tv` → **Delete data**. This also signs you out of Twitch.
 
-Questions? [Open an issue](https://github.com/Ephellon/Twitch-Tools/issues). See also the [Privacy Policy](https://github.com/Ephellon/Privacy-Policy).
+Questions? [Open an issue](https://github.com/Ephellon/Twitch-Tools/issues). See also the [Privacy Policy](https://ephellon.github.com/legal.html#privacy).
 
 ### How to install an extension (`.zip`) in Chrome
 
 <details><summary>1. Go to the <a href="https://github.com/Ephellon/Twitch-Tools/releases/latest">latest release</a> and download the <code>ttv-tools.zip</code> file</summary>
 
-![image](https://user-images.githubusercontent.com/8632548/182983857-19a61863-2ad7-44ca-b9c4-e188fce86b04.png) 
+![image](https://user-images.githubusercontent.com/8632548/182983857-19a61863-2ad7-44ca-b9c4-e188fce86b04.png)
 
 </details>
 <details><summary>2. Extract the ZIP to a folder</summary>
@@ -39,7 +39,7 @@ Questions? [Open an issue](https://github.com/Ephellon/Twitch-Tools/issues). See
 
 </details>
 <details><summary>3. Go to <code>chrome://extensions</code></summary>
-  
+
   > 1. Ensure **Developer mode** is enabled (*top right*)
   > 2. Select **Load unpacked** (*top left*)
 
