@@ -24,7 +24,7 @@ Some features look up public information on other sites. These requests carry a 
 
 **To erase everything,** remove the extension, then clear twitch.tv's site data. In Chrome: Settings → Privacy and security → Site settings → View permissions and data stored across sites → search `twitch.tv` → **Delete data**. This also signs you out of Twitch.
 
-Questions? [Open an issue](https://github.com/Ephellon/Twitch-Tools/issues). See also the [Privacy Policy](https://ephellon.github.com/legal.html#privacy).
+Questions? [Open an issue](https://github.com/Ephellon/Twitch-Tools/issues). See also the [Privacy Policy](https://ephellon.github.io/legal.html#privacy).
 
 ### How to install an extension (`.zip`) in Chrome
 
