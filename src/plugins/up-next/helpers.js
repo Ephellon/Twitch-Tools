@@ -301,10 +301,30 @@ plugin({
             if(FIRST_IN_LINE_PAUSED)
                 FIRST_IN_LINE_PAUSED_AT = +new Date;
 
+            const most = MAX_CHANNEL_WAIT();
+
+            // Names whoever asks for a countdown longer than the wait, so the next Debug Recording shows where it came from (#98)
+            if(Number.isFinite(most) && Number.isFinite(offset) && offset > most)
+                $warn(`[Up Next] Asked for a ${ toTimeString(offset | 0) } countdown (wait is ${ toTimeString(most) })`, (new Error).stack?.split('\n')[2]?.trim());
+
             return (+new Date) + (null
                 ?? offset
                 ?? FIRST_IN_LINE_WAIT_TIME * 60_000
             );
+        };
+
+        /**
+         * The longest a countdown may run: the wait, or while rushing on a channel live under 10 min, up to 15.5 min (#70).
+         * @returns {number} In ms; NaN when there's no wait to go by (settings not read yet, or Up Next Now)
+         */
+        top.MAX_CHANNEL_WAIT =
+        function MAX_CHANNEL_WAIT() {
+            const wait = FIRST_IN_LINE_WAIT_TIME * 60_000;
+
+            if(!(wait > 0))
+                return NaN;
+
+            return (FIRST_IN_LINE_BOOST ? Math.max(wait, 15.5 * 60_000) : wait);
         };
 
         /**
@@ -418,7 +438,17 @@ plugin({
                 return 3_600_000;
 
             const now = (+new Date)
-                , due = FIRST_IN_LINE_DUE_DATE;
+                , most = MAX_CHANNEL_WAIT();
+
+            let due = FIRST_IN_LINE_DUE_DATE;
+
+            // No countdown runs longer than the wait it came from: a due date from the cache (another tab, an older page)
+            // gave a 5 min wait a 30 min countdown (#98). A pause pushes the due date back but keeps the time left as it was
+            if(Number.isFinite(most) && Number.isFinite(due) && (due - now) > most) {
+                $warn(`[Up Next] Countdown was ${ toTimeString((due - now) | 0) }, longer than the wait; cut to ${ toTimeString(most) }`);
+
+                Cache.save({ FIRST_IN_LINE_DUE_DATE: FIRST_IN_LINE_DUE_DATE = due = now + most });
+            }
 
             return (due - now);
         };
