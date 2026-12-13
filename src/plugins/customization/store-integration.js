@@ -236,6 +236,49 @@ plugin({
                 return +/^free$|\d/i.test(String(price ?? '').trim());
             }
 
+            /**
+             * Fetches one letter shard of a Game Store Catalog store, e.g. `steam/a`. From Dec 15, 2026 the shards are JSON Lines
+             * (`.jsonl`, one compact game object per line), so whole-file `.json()` no longer works. Lines are parsed one at a time
+             * (blank or broken lines are skipped); the old `.json` array is still read when no `.jsonl` shard is published yet.
+             * The `.json` shards are Git LFS files (since Dec 11, 2026): raw.githubusercontent.com only serves their pointer, so
+             * the file itself comes from media.githubusercontent.com (also open to cross-origin requests)
+             * @param {string} store - The catalog's folder: `steam`, `psn`, `xbox`, `nintendo` or `epic`
+             * @param {string} game - The game's name; its first letter picks the shard
+             * @returns {Promise<Object[]>} The shard's games
+             */
+            async function fetchCatalog(store, game) {
+                const shard = `https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/${ store }/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }`;
+
+                return fetchURL(`${ shard }.jsonl`)
+                    .then(response => {
+                        if(!response?.ok)
+                            throw new Error(`No JSONL catalog shard (${ response?.status }): ${ shard }.jsonl`);
+
+                        return response.text();
+                    })
+                    .then(text => {
+                        const games = [];
+
+                        for(const line of text.split('\n')) {
+                            if(!line.trim().length)
+                                continue;
+
+                            try {
+                                games.push(JSON.parse(line));
+                            } catch(error) {
+                                $warn(`Skipped a malformed catalog line in ${ shard }.jsonl`, error);
+                            }
+                        }
+
+                        return games;
+                    })
+                    .catch(error => {
+                        $warn(error?.message ?? error, "→ Falling back to the old .json catalog shard");
+
+                        return fetchURL(`${ shard.replace('//raw.githubusercontent.com/', '//media.githubusercontent.com/media/') }.json`).then(r => r.json());
+                    });
+            }
+
             /*** Get the Steam link (if applicable)
              *       _____ _
              *      / ____| |
@@ -255,8 +298,7 @@ plugin({
                 async function fetchSteamGame(game) {
                     // The catalogs (up to ~14 MB each) live in the browser's HTTP cache (revalidated, so updates arrive):
                     // `fetchURL.fromDisk` kept every cached body in each tab's JS heap (~100 MB of strings for 45 catalogs)
-                    return fetchURL(`https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/steam/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }.json`)
-                        .then(r => r.json())
+                    return fetchCatalog('steam', game)
                         .then(data => {
                             const [best, ...othr] = data.sort((prev, next) =>
                                 normalize(prev.name, [SteamRegExp, ''])
@@ -479,8 +521,7 @@ plugin({
                  * @returns {Promise<*>} A promise resolving to the game details object or an empty object
                  */
                 async function fetchPlayStationGame(game, index = 1, pages = 1) {
-                    return fetchURL(`https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/psn/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }.json`)
-                        .then(r => r.json())
+                    return fetchCatalog('psn', game)
                         .then(data => {
                             const [best, ...othr] = data.sort((prev, next) =>
                                 normalize(prev.name, [PlayStationRegExp, ''])
@@ -781,8 +822,7 @@ plugin({
                  * @returns {Promise<*>} A promise resolving to the game details object or an empty object
                  */
                 async function fetchXboxGame(game) {
-                    return fetchURL(`https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/xbox/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }.json`)
-                        .then(r => r.json())
+                    return fetchCatalog('xbox', game)
                         .then(data => {
                             const [best, ...othr] = data.sort((prev, next) =>
                                 normalize(prev.name, [XboxRegExp, ''])
@@ -1149,8 +1189,7 @@ plugin({
                  * @returns {Promise<Object>} The game details object
                  */
                 async function fetchNintendoGame(game) {
-                    return fetchURL(`https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/nintendo/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }.json`)
-                        .then(r => r.json())
+                    return fetchCatalog('nintendo', game)
                         .then(data => {
                             const [best, ...othr] = data.sort((prev, next) =>
                                 normalize(prev.name, [NintendoRegExp, ''])
@@ -1519,8 +1558,7 @@ plugin({
                  * @returns {Promise<Object>} The game details object
                  */
                 async function fetchEpicGame(game) {
-                    return fetchURL(`https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/epic/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }.json`)
-                        .then(r => r.json())
+                    return fetchCatalog('epic', game)
                         .then(data => {
                             const [best, ...othr] = data.sort((prev, next) =>
                                 normalize(prev.name, [EpicRegExp, ''])
