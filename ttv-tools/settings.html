@@ -348,6 +348,21 @@
                             </div>
                         </div>
 
+                        <div opt>
+                            <div class=title tr-id='up-next:adding'>Adding Channels</div>
+                            <div class=summary>
+                                <select id=up_next__add_mode>
+                                    <option value=smart selected title="New channels go ahead of the channels you've already watched for 5 minutes, but after the other new ones.">Before seen channels</option>
+                                    <option value=append title='New channels go at the end of the queue.'>Last</option>
+                                    <option value=prepend title='New channels go at the front of the queue.'>First</option>
+                                    <option value=random title='New channels go anywhere in the queue.'>Random</option>
+                                </select>
+                                <p tr-id>
+                                    Where a channel that goes live is put in the queue. A channel you've watched for 5 minutes counts as <b attention-text top-tooltip='Its address gets tt-seen'>seen</b>.
+                                </p>
+                            </div>
+                        </div>
+
                         <div disabled opt>
                             <div class=title tr-id='auto-follow:live-reminders'><span class=live>LIVE</span> Reminders</div>
                             <div class=summary>

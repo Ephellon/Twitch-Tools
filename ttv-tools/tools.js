@@ -4318,7 +4318,16 @@ let Initialize = async(START_OVER = false) => {
 
         // Only a lookup: Stay Live and others ask every second, and clearing the pin here lost it on the next channel (#71).
         // Pins are a list: the first live one goes (else the first); each is used up once its channel is reached (see First in Line)
-        const pins = GetNextStreamer.pinnedStreamers ?? [];
+        // The channel being left never comes back as the next one: a hand-opened offline channel first in Up Next was reloaded
+        // once by Stay Live before it moved on (#82)
+        /**
+         * Whether a channel is the one being left (`except`).
+         * @param {string} name - The channel's name
+         * @returns {boolean}
+         */
+        const leaving = name => !!String(except ?? '').length && String(name ?? '').equals(except);
+
+        const pins = (GetNextStreamer.pinnedStreamers ?? []).filter(name => !leaving(name));
 
         if(pins.length && ((ALL_FIRST_IN_LINE_JOBS?.length | 0) < 1) && !STREAMER?.live) {
             const pin = pins.find(name => parseBool(ALL_CHANNELS?.find(channel => channel?.name?.equals(name))?.live)) ?? pins[0];
@@ -4334,17 +4343,18 @@ let Initialize = async(START_OVER = false) => {
         // Next channel in "Up Next"
         // Always the job's own URL: the sidebar channel's plain href dropped the job's search, so `redo` was lost once Stay Live added `obit` (owner KI)
         if(ALL_FIRST_IN_LINE_JOBS?.length && !parseBool(Settings.first_in_line_none)) {
-            const job = parseURL(ALL_FIRST_IN_LINE_JOBS[0])
-                , channel = ALL_CHANNELS.find(channel => channel?.name?.unlike(except) && parseURL(channel?.href)?.pathname?.equals(job.pathname));
+            const job = ALL_FIRST_IN_LINE_JOBS.map(href => parseURL(href)).find(job => !leaving(job?.pathname?.slice(1)?.split('/')?.[0]))
+                , channel = ALL_CHANNELS.find(channel => channel?.name?.unlike(except) && parseURL(channel?.href)?.pathname?.equals(job?.pathname));
 
-            return GetNextStreamer.cachedStreamer = {
-                from: 'GET_NEXT_STREAMER',
-                href: job.href,
-                name: channel?.name ?? job.pathname.slice(1).split('/').shift(),
-            };
+            if(defined(job))
+                return GetNextStreamer.cachedStreamer = {
+                    from: 'GET_NEXT_STREAMER',
+                    href: job.href,
+                    name: channel?.name ?? job.pathname.slice(1).split('/').shift(),
+                };
         }
 
-        if(parseBool(Settings.stay_live) && defined(GetNextStreamer.cachedStreamer))
+        if(parseBool(Settings.stay_live) && defined(GetNextStreamer.cachedStreamer) && !leaving(GetNextStreamer.cachedStreamer?.name))
             return GetNextStreamer.cachedStreamer;
 
         Cache.load('ChannelPoints', ({ ChannelPoints = {} }) => {
@@ -4926,6 +4936,8 @@ let Initialize = async(START_OVER = false) => {
                     , [class*="channel-root--live"i] [class*="channel-status-info--live"i]
                 `)
                 && $.nullish(`[class*="offline-recommendations"i], [data-test-selector="follow-panel-overlay"i], [class*="home-offline-hero"i], [data-a-target="home-offline-carousel"i]`)
+                // An offline channel shows neither a live viewer count nor how long it's been live (owner)
+                && $.defined(`.live-time, [data-a-target$="viewers-count"i]`)
                 && !looksOffline
                 && !StreamEnded(location.pathname.split('/')[1])
             );
@@ -9698,12 +9710,97 @@ let Initialize = async(START_OVER = false) => {
             when.defined(() => top.SET_PINNED_STREAMERS).then(set => set(pins.filter(name => name.unlike(STREAMER.name))));
     });
 
+    // How long a channel is watched before it counts as seen (its address gets `tt-seen`)
+    let SEEN_SINCE = null,
+        SEEN_AFTER = 5 * 60_000;
+
+    /**
+     * Whether a channel's address is marked as seen (`tt-seen`).
+     * @param {string} href - The channel's address
+     * @returns {boolean}
+     */
+    function isSeen(href) {
+        return 'tt-seen' in (parseURL(String(href ?? '').toLowerCase())?.searchParameters ?? {});
+    }
+
+    /**
+     * Puts a channel that went live into the queue: at the front or the end when asked (`preferredPlace`), else by the
+     * "Adding Channels" setting: before the first seen channel (default), last, first, or anywhere.
+     * @param {string[]} jobs - The queue
+     * @param {string} href - The channel's address
+     * @param {string} [preferredPlace] - `first`/`start`/… or `last`/`end`/…; the setting decides when it's left out
+     * @returns {string[]} A new queue
+     */
+    function placeJob(jobs, href, preferredPlace) {
+        let at = jobs.length;
+
+        if(defined(preferredPlace)) {
+            if(preferredPlace.toString().anyOf('begin', 'beginning', 'first', 'head', 'start', '0', '1', '^'))
+                at = 0;
+        } else {
+            switch(Settings.up_next__add_mode) {
+                case 'prepend': {
+                    at = 0;
+                } break;
+
+                case 'append': {
+                    at = jobs.length;
+                } break;
+
+                case 'random': {
+                    at = Math.floor(Math.random() * (jobs.length + 1));
+                } break;
+
+                // A new channel goes ahead of the ones already watched; a seen one goes last
+                case 'smart':
+                default: {
+                    let seen = jobs.findIndex(isSeen);
+
+                    at = (isSeen(href) || seen < 0? jobs.length: seen);
+                } break;
+            }
+        }
+
+        return [...jobs.slice(0, at), href, ...jobs.slice(at)];
+    }
+
+    /**
+     * Marks this channel as seen once it has been watched (live, on its own page) for 5 minutes: `tt-seen` joins its address
+     * without a reload, and its queued entry (a redo) is marked too.
+     */
+    function markSeen() {
+        let { pathname, searchParameters } = parseURL(top.location);
+
+        // Only while the channel is live on its own page; leaving (or it going offline) starts the 5 minutes over
+        if(!STREAMER?.live || !pathname.equals(`/${ STREAMER?.name }`))
+            return SEEN_SINCE = null;
+
+        if('tt-seen' in (searchParameters ?? {}))
+            return;
+
+        SEEN_SINCE ??= +new Date;
+
+        if(+new Date - SEEN_SINCE < SEEN_AFTER)
+            return;
+
+        top.history.replaceState(top.history.state, '', parseURL(top.location).addSearch({ 'tt-seen': 'true' }).href);
+
+        let index = ALL_FIRST_IN_LINE_JOBS.findIndex(job => parseURL(job).pathname.equals(pathname));
+
+        if(index > -1 && !isSeen(ALL_FIRST_IN_LINE_JOBS[index])) {
+            ALL_FIRST_IN_LINE_JOBS.splice(index, 1, parseURL(ALL_FIRST_IN_LINE_JOBS[index]).addSearch({ 'tt-seen': 'true' }).href);
+            Cache.save({ ALL_FIRST_IN_LINE_JOBS });
+        }
+
+        $log(`[Up Next] Watched ${ STREAMER.name } for 5 minutes: marked as seen`);
+    }
+
     Handlers.first_in_line = async(ActionableNotification, preferredPlace) => {
         new StopWatch('first_in_line');
 
         let notifications = [...$.all('[data-test-selector*="notifications"i] [data-test-selector*="notification"i]'), ActionableNotification].filter(defined);
 
-        preferredPlace ??= 'last';
+        markSeen();
 
         // The Up Next empty status
         $('[up-next--body]')?.setAttribute?.('empty', !(UP_NEXT_ALLOW_THIS_TAB && ALL_FIRST_IN_LINE_JOBS.length));
@@ -9750,7 +9847,7 @@ let Initialize = async(START_OVER = false) => {
 
             $log('Received an actionable notification:', innerText, new Date);
 
-            let ALL_JOBS_PREFERENCE_SORTED = (preferredPlace.toString().anyOf('begin', 'beginning', 'first', 'head', 'start', '0', '1', '^')? [href, ...ALL_FIRST_IN_LINE_JOBS]: [...ALL_FIRST_IN_LINE_JOBS, href]);
+            let ALL_JOBS_PREFERENCE_SORTED = placeJob(ALL_FIRST_IN_LINE_JOBS, href, preferredPlace);
 
             if(defined(FIRST_IN_LINE_HREF ??= ALL_FIRST_IN_LINE_JOBS[0])) {
                 if(!HasJob([...ALL_FIRST_IN_LINE_JOBS, FIRST_IN_LINE_HREF], href)) {
@@ -13610,11 +13707,12 @@ let Initialize = async(START_OVER = false) => {
 
             $('#tt-streak-saver-popup')?.remove();
 
-            // Hidden, not removed: the clip has to keep playing (an invisible frame still plays and counts)
+            // Hidden, not removed: the clip has to keep playing (an invisible frame still plays and counts). Hidden, it's as big as
+            // the window: a small Twitch page collapses its chat and remembers that, so the next page opened with chat collapsed (#93)
             const frame = f(`iframe[src="https://www.twitch.tv/save-streak/${ name }"][allow="autoplay"]`, { style: 'width:100%; flex:1; border:0' })
                 , status = f('h3', { style: 'text-align:center; padding:0.5rem 1rem' }).with(`Saving ${ s(display) } streak...`)
                 , popup = f('#tt-streak-saver-popup', {
-                    style: 'position:fixed; right:0; bottom:0; width:48rem; height:27rem; opacity:0; pointer-events:none; display:flex; flex-direction:column',
+                    style: 'position:fixed; left:0; top:0; width:100vw; height:100vh; opacity:0; pointer-events:none; display:flex; flex-direction:column',
                 },
                     f('.tt-flex.tt-align-items-center', { style: 'justify-content:space-between' },
                         status,
@@ -13653,6 +13751,10 @@ let Initialize = async(START_OVER = false) => {
             const answer = await when.defined(() => {
                 if(+new Date > deadline || !popup.isConnected)
                     return when.null;
+
+                // Twitch also says so on every open Twitch page, this one included: that counts even when the frame can't be read
+                if($.all('.tw-snackbar-message').some(message => /\bstreak\b.*\bsaved\b/i.test(message.textContent) && [display, name].some(who => String(who ?? '').length && message.textContent.toLowerCase().includes(String(who).toLowerCase()))))
+                    return 'saved';
 
                 let page;
 

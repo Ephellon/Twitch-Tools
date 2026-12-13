@@ -109,6 +109,7 @@ let // These are option names. Anything else will be removed
         'up_next__one_instance',
         'up_next__keep_status',
         'up_next__rushing',
+        'up_next__add_mode',
         // Greedy Raiding
         'greedy_raiding',
             'greedy_raiding_leave_before',
