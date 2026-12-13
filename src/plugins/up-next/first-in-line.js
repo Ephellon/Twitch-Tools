@@ -6,7 +6,89 @@
 import { plugin } from '../../lib/plugins.js';
 
 // The feature's state; init() resets it whenever the page (re)initializes
-let HANDLED_NOTIFICATIONS;
+let HANDLED_NOTIFICATIONS, SEEN_SINCE;
+
+// How long a channel is watched before it counts as seen (its address gets `tt-seen`)
+const SEEN_AFTER = 5 * 60_000;
+
+/**
+ * Whether a channel's address is marked as seen (`tt-seen`).
+ * @param {string} href - The channel's address
+ * @returns {boolean}
+ */
+const isSeen = href => 'tt-seen' in (parseURL(String(href ?? '').toLowerCase())?.searchParameters ?? {});
+
+/**
+ * Puts a channel that went live into the queue: at the front or the end when asked (`preferredPlace`), else by the
+ * "Adding Channels" setting: before the first seen channel (default), last, first, or anywhere.
+ * @param {string[]} jobs - The queue
+ * @param {string} href - The channel's address
+ * @param {string} [preferredPlace] - `first`/`start`/… or `last`/`end`/…; the setting decides when it's left out
+ * @returns {string[]} A new queue
+ */
+const placeJob = (jobs, href, preferredPlace) => {
+    let at = jobs.length;
+
+    if(defined(preferredPlace)) {
+        if(preferredPlace.toString().anyOf('begin', 'beginning', 'first', 'head', 'start', '0', '1', '^'))
+            at = 0;
+    } else {
+        switch(Settings.up_next__add_mode) {
+            case 'prepend': {
+                at = 0;
+            } break;
+
+            case 'append': {
+                at = jobs.length;
+            } break;
+
+            case 'random': {
+                at = Math.floor(Math.random() * (jobs.length + 1));
+            } break;
+
+            // A new channel goes ahead of the ones already watched; a seen one goes last
+            case 'smart':
+            default: {
+                const seen = jobs.findIndex(isSeen);
+
+                at = (isSeen(href) || seen < 0 ? jobs.length : seen);
+            } break;
+        }
+    }
+
+    return [...jobs.slice(0, at), href, ...jobs.slice(at)];
+};
+
+/**
+ * Marks this channel as seen once it has been watched (live, on its own page) for 5 minutes: `tt-seen` joins its address
+ * without a reload, and its queued entry (a redo) is marked too.
+ */
+const markSeen = () => {
+    const { pathname, searchParameters } = parseURL(top.location);
+
+    // Only while the channel is live on its own page; leaving (or it going offline) starts the 5 minutes over
+    if(!STREAMER?.live || !pathname.equals(`/${ STREAMER?.name }`))
+        return SEEN_SINCE = null;
+
+    if('tt-seen' in (searchParameters ?? {}))
+        return;
+
+    SEEN_SINCE ??= +new Date;
+
+    if(+new Date - SEEN_SINCE < SEEN_AFTER)
+        return;
+
+    top.history.replaceState(top.history.state, '', parseURL(top.location).addSearch({ 'tt-seen': 'true' }).href);
+
+    const index = ALL_FIRST_IN_LINE_JOBS.findIndex(job => parseURL(job).pathname.equals(pathname));
+
+    if(index > -1 && !isSeen(ALL_FIRST_IN_LINE_JOBS[index])) {
+        ALL_FIRST_IN_LINE_JOBS.splice(index, 1, parseURL(ALL_FIRST_IN_LINE_JOBS[index]).addSearch({ 'tt-seen': 'true' }).href);
+        Cache.save({ ALL_FIRST_IN_LINE_JOBS });
+    }
+
+    $log(`[Up Next] Watched ${ STREAMER.name } for 5 minutes: marked as seen`);
+};
 
 plugin({
     id: 'first_in_line',
@@ -17,6 +99,7 @@ plugin({
      */
     init() {
         HANDLED_NOTIFICATIONS = [];
+        SEEN_SINCE = null;
         STARTED_TIMERS = {};
 
         // A pinned channel was reached: that pin is used up (#71); the others stay. Asking for the next channel doesn't clear it
@@ -40,7 +123,7 @@ plugin({
 
         const notifications = [...$.all('[data-test-selector*="notifications"i] [data-test-selector*="notification"i]'), ActionableNotification].filter(defined);
 
-        preferredPlace ??= 'last';
+        markSeen();
 
         // The Up Next empty status
         $('[up-next--body]')?.setAttribute?.('empty', !(UP_NEXT_ALLOW_THIS_TAB && ALL_FIRST_IN_LINE_JOBS.length));
@@ -87,7 +170,7 @@ plugin({
 
             $log("Received an actionable notification:", innerText, new Date);
 
-            const ALL_JOBS_PREFERENCE_SORTED = (preferredPlace.toString().anyOf('begin', 'beginning', 'first', 'head', 'start', '0', '1', '^') ? [href, ...ALL_FIRST_IN_LINE_JOBS] : [...ALL_FIRST_IN_LINE_JOBS, href]);
+            const ALL_JOBS_PREFERENCE_SORTED = placeJob(ALL_FIRST_IN_LINE_JOBS, href, preferredPlace);
 
             if(defined(FIRST_IN_LINE_HREF ??= ALL_FIRST_IN_LINE_JOBS[0])) {
                 if(!HasJob([...ALL_FIRST_IN_LINE_JOBS, FIRST_IN_LINE_HREF], href)) {

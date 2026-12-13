@@ -1885,7 +1885,16 @@ let Initialize = async(START_OVER = false) => {
 
         // Only a lookup: Stay Live and others ask every second, and clearing the pin here lost it on the next channel (#71).
         // Pins are a list: the first live one goes (else the first); each is used up once its channel is reached (see First in Line)
-        const pins = GetNextStreamer.pinnedStreamers ?? [];
+        // The channel being left never comes back as the next one: a hand-opened offline channel first in Up Next was reloaded
+        // once by Stay Live before it moved on (#82)
+        /**
+         * Whether a channel is the one being left (`except`).
+         * @param {string} name - The channel's name
+         * @returns {boolean}
+         */
+        const leaving = name => !!String(except ?? '').length && String(name ?? '').equals(except);
+
+        const pins = (GetNextStreamer.pinnedStreamers ?? []).filter(name => !leaving(name));
 
         if(pins.length && ((ALL_FIRST_IN_LINE_JOBS?.length | 0) < 1) && !STREAMER?.live) {
             const pin = pins.find(name => parseBool(ALL_CHANNELS?.find(channel => channel?.name?.equals(name))?.live)) ?? pins[0];
@@ -1901,17 +1910,18 @@ let Initialize = async(START_OVER = false) => {
         // Next channel in "Up Next"
         // Always the job's own URL: the sidebar channel's plain href dropped the job's search, so `redo` was lost once Stay Live added `obit` (owner KI)
         if(ALL_FIRST_IN_LINE_JOBS?.length && !parseBool(Settings.first_in_line_none)) {
-            const job = parseURL(ALL_FIRST_IN_LINE_JOBS[0])
-                , channel = ALL_CHANNELS.find(channel => channel?.name?.unlike(except) && parseURL(channel?.href)?.pathname?.equals(job.pathname));
+            const job = ALL_FIRST_IN_LINE_JOBS.map(href => parseURL(href)).find(job => !leaving(job?.pathname?.slice(1)?.split('/')?.[0]))
+                , channel = ALL_CHANNELS.find(channel => channel?.name?.unlike(except) && parseURL(channel?.href)?.pathname?.equals(job?.pathname));
 
-            return GetNextStreamer.cachedStreamer = {
-                from: 'GET_NEXT_STREAMER',
-                href: job.href,
-                name: channel?.name ?? job.pathname.slice(1).split('/').shift(),
-            };
+            if(defined(job))
+                return GetNextStreamer.cachedStreamer = {
+                    from: 'GET_NEXT_STREAMER',
+                    href: job.href,
+                    name: channel?.name ?? job.pathname.slice(1).split('/').shift(),
+                };
         }
 
-        if(parseBool(Settings.stay_live) && defined(GetNextStreamer.cachedStreamer))
+        if(parseBool(Settings.stay_live) && defined(GetNextStreamer.cachedStreamer) && !leaving(GetNextStreamer.cachedStreamer?.name))
             return GetNextStreamer.cachedStreamer;
 
         Cache.load('ChannelPoints', ({ ChannelPoints = {} }) => {
@@ -2503,6 +2513,8 @@ let Initialize = async(START_OVER = false) => {
                     , [class*="channel-root--live"i] [class*="channel-status-info--live"i]
                 `)
                 && $.nullish(`[class*="offline-recommendations"i], [data-test-selector="follow-panel-overlay"i], [class*="home-offline-hero"i], [data-a-target="home-offline-carousel"i]`)
+                // An offline channel shows neither a live viewer count nor how long it's been live (owner)
+                && $.defined(`.live-time, [data-a-target$="viewers-count"i]`)
                 && !looksOffline
                 && !StreamEnded(location.pathname.split('/')[1])
             );

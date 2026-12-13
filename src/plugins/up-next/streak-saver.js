@@ -153,11 +153,12 @@ export const StreakSaver = {
 
         $('#tt-streak-saver-popup')?.remove();
 
-        // Hidden, not removed: the clip has to keep playing (an invisible frame still plays and counts)
+        // Hidden, not removed: the clip has to keep playing (an invisible frame still plays and counts). Hidden, it's as big as
+        // the window: a small Twitch page collapses its chat and remembers that, so the next page opened with chat collapsed (#93)
         const frame = f(`iframe[src="https://www.twitch.tv/save-streak/${ name }"][allow="autoplay"]`, { style: 'width:100%; flex:1; border:0' })
             , status = f('h3', { style: 'text-align:center; padding:0.5rem 1rem' }).with(`Saving ${ s(display) } streak...`)
             , popup = f('#tt-streak-saver-popup', {
-                style: 'position:fixed; right:0; bottom:0; width:48rem; height:27rem; opacity:0; pointer-events:none; display:flex; flex-direction:column',
+                style: 'position:fixed; left:0; top:0; width:100vw; height:100vh; opacity:0; pointer-events:none; display:flex; flex-direction:column',
             },
                 f('.tt-flex.tt-align-items-center', { style: 'justify-content:space-between' },
                     status,
@@ -199,6 +200,10 @@ export const StreakSaver = {
         const answer = await when.defined(() => {
             if(+new Date > deadline || !popup.isConnected)
                 return when.null;
+
+            // Twitch also says so on every open Twitch page, this one included: that counts even when the frame can't be read
+            if($.all('.tw-snackbar-message').some(message => /\bstreak\b.*\bsaved\b/i.test(message.textContent) && [display, name].some(who => String(who ?? '').length && message.textContent.toLowerCase().includes(String(who).toLowerCase()))))
+                return 'saved';
 
             let page;
 

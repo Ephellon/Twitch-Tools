@@ -114,6 +114,20 @@ export default {
                 },
                 {
                     option: {
+                        title: "Adding Channels",
+                        tr: 'up-next:adding',
+                    },
+                    rows: [
+                        {
+                            select: 'up_next__add_mode',
+                        },
+                        {
+                            text: "Where a channel that goes live is put in the queue. A channel you've watched for 5 minutes counts as <b attention-text top-tooltip='Its address gets tt-seen'>seen</b>.",
+                        },
+                    ],
+                },
+                {
+                    option: {
                         title: "<span class='live'>LIVE</span> Reminders",
                         tr: 'auto-follow:live-reminders',
                     },
@@ -238,6 +252,40 @@ export default {
                     label: "Rush once",
                     attrs: {
                         title: "Rushing turns itself off after the next channel.",
+                    },
+                },
+            ],
+        },
+        up_next__add_mode: {
+            type: 'select',
+            options: [
+                {
+                    default: true,
+                    value: 'smart',
+                    label: "Before seen channels",
+                    attrs: {
+                        title: "New channels go ahead of the channels you've already watched for 5 minutes, but after the other new ones.",
+                    },
+                },
+                {
+                    value: 'append',
+                    label: "Last",
+                    attrs: {
+                        title: "New channels go at the end of the queue.",
+                    },
+                },
+                {
+                    value: 'prepend',
+                    label: "First",
+                    attrs: {
+                        title: "New channels go at the front of the queue.",
+                    },
+                },
+                {
+                    value: 'random',
+                    label: "Random",
+                    attrs: {
+                        title: "New channels go anywhere in the queue.",
                     },
                 },
             ],
