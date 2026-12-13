@@ -4112,6 +4112,104 @@ function StillLive(name) {
     return SEARCH_CACHE.get(name)?.live ?? true;
 }
 
+/*** Channel Tools
+ * The buttons TTV Tools adds to a channel's About panel (Live Reminder, DVR, Always Redo, Max Watchtime):
+ * - Always in this order, under a "Channel Tools" heading
+ * - The title is the feature's name; the line under it says what's true now (present tense)
+ * - The glyph shows the status: the accent color when on, a faded gray when off (see `[tt-action]` in extras.css)
+ */
+const TOOL_ORDER = Object.freeze(['live-reminders', 'auto-dvr', 'always-redo', 'max-watchtime']);
+
+/**
+ * `name` → `name's` (`James` → `James'`).
+ * @simply Possessive(name:string) → string
+ */
+function Possessive(name) {
+    return String(name ?? '').replace(/$/, "'").replace(/(?<!s)'$/, "'s");
+}
+
+/**
+ * Builds a Channel Tools button: `{ action, owner, enabled, title, subtitle, note?, icon, onclick, attributes? }`.
+ * @simply MakeTool(options:object) → Element
+ */
+function MakeTool({ action, owner, enabled, title, subtitle, note, icon, onclick, attributes = {} }) {
+    let f = furnish;
+
+    return f('div', { 'tt-action': action, 'for': owner, enabled: !!enabled, 'action-origin': 'foreign', style: `animation:1s fade-in 1;`, ...attributes },
+        f('button', {
+            'aria-pressed': !!enabled,
+            title: (enabled? 'Click to turn off': 'Click to turn on'),
+
+            onmouseup(event) {
+                if(event.button)
+                    return /* Not the primary button */;
+
+                onclick(event);
+            },
+        }, f.div(
+            f('.tt-action-icon').html(Glyphs.modify(icon, { height: '20px', width: '20px' })),
+            f.div(
+                f('p.tw-title.tt-action-title').with(title),
+                f('p.tt-action-subtitle').with(subtitle),
+                ...(note? [f('p.tt-action-note').with(note)]: [])
+            )
+        ))
+    );
+}
+
+/**
+ * Shows a Channel Tools button's new status: its glyph's color, its tooltip, and the line under its title.
+ * @simply SetTool(element:Element, { enabled:boolean, subtitle:string }) → undefined
+ */
+function SetTool(element, { enabled, subtitle }) {
+    let tool = element?.closest('[tt-action]'),
+        button = $('button', tool);
+
+    if(nullish(tool))
+        return;
+
+    tool.setAttribute('enabled', !!enabled);
+    button?.setAttribute('aria-pressed', !!enabled);
+    button?.setAttribute('title', (enabled? 'Click to turn off': 'Click to turn on'));
+
+    let line = $('.tt-action-subtitle', tool);
+
+    if(defined(line))
+        line.textContent = subtitle;
+}
+
+/**
+ * Keeps the About panel's Channel Tools together, in order, under their heading. Moves nothing that's already in place.
+ * @simply PlaceTools(panel:Element) → undefined
+ */
+function PlaceTools(panel) {
+    if(nullish(panel))
+        return;
+
+    let tools = TOOL_ORDER.map(action => $(`[tt-action="${ action }"i]`, panel)).filter(defined);
+
+    if(!tools.length)
+        return;
+
+    let heading = $('[tt-tools-heading]', panel);
+
+    if(nullish(heading)) {
+        heading = furnish('div', { 'tt-tools-heading': '', style: `animation:1s fade-in 1;` }).with('Channel Tools');
+
+        // Where the first tool is now (Twitch's own actions stay where they are)
+        $('[tt-action]', panel).before(heading);
+    }
+
+    let previous = heading;
+
+    for(let tool of tools) {
+        if(previous.nextElementSibling != tool)
+            previous.after(tool);
+
+        previous = tool;
+    }
+}
+
 /**
  * The Up Next queue with one job per channel, in order (the first stays). A job's link can carry `?redo=…`, so jobs are
  * matched by channel, not by their whole link: the same channel was queued twice, with and without it.
@@ -8062,7 +8160,7 @@ let Initialize = async(START_OVER = false) => {
             // The page's search rides along, but never over the job's own, and never the job-only `redo`/`tool`:
             // the page's `redo` named another channel, so a redo job wasn't re-queued when it arrived
             let job = parseURL(url),
-                { redo, tool, ...page } = (parseURL(location.href).searchParameters ?? {});
+                { redo, tool, 'tt-seen': seen, ...page } = (parseURL(location.href).searchParameters ?? {}); // …nor `tt-seen`: it's this page's, not the next channel's
 
             url = job.addSearch({ ...page, ...(job.searchParameters ?? {}) });
         } else
@@ -10455,10 +10553,14 @@ let Initialize = async(START_OVER = false) => {
         if(nullish(actionPanel))
             return StopWatch.stop('live_reminders');
 
-        let action = $('[tt-action="live-reminders"i]', actionPanel);
+        if($.defined('[tt-action="live-reminders"i]', actionPanel)) {
+            PlaceTools(actionPanel);
 
-        if(defined(action))
             return StopWatch.stop('live_reminders');
+        }
+
+        // The line under "Live Reminder": what's true now (without "Keep Reminders", a reminder is used up by the next stream)
+        let ReminderLine = (name, on) => (on? `You get a notification when ${ name } goes live${ parseBool(Settings.keep_live_reminders)? '': ' next' }`: `You get no notification when ${ name } goes live`);
 
         Cache.load('LiveReminders', async({ LiveReminders }) => {
             try {
@@ -10468,84 +10570,53 @@ let Initialize = async(START_OVER = false) => {
                 LiveReminders ??= {};
             }
 
-            let f = furnish,
-                s = string => string.replace(/$/, "'").replace(/(?<!s)'$/, "'s"),
-                reminderName = STREAMER.name,
+            let reminderName = STREAMER.name,
                 realName = (Object.keys(LiveReminders).find(name => name.equals(reminderName))),
-                hasReminder = sated(realName),
-                tense = (parseBool(Settings.keep_live_reminders)? '': ' next'),
-                stream_s = 'stream'.pluralSuffix(+!!tense),
-                [title, subtitle, icon] = [
-                    ['Remind me', `Receive a notification for ${ s(STREAMER.name) }${ tense } live ${ stream_s }`, 'inform'],
-                    ['Reminder set', `You will receive a notification for ${ s(STREAMER.name) }${ tense } live ${ stream_s }`, 'notify']
-                ][+!!hasReminder];
+                hasReminder = sated(realName);
 
-            icon = Glyphs.modify(icon, { style: 'fill:var(--user-contrast-color)!important', height: '20px', width: '20px' });
+            let action = MakeTool({
+                action: 'live-reminders',
+                owner: realName,
+                enabled: hasReminder,
+                title: 'Live Reminder',
+                subtitle: ReminderLine(reminderName, hasReminder),
+                icon: 'notify',
+                attributes: { remind: hasReminder },
 
-            // Create the action button...
-            action =
-            f('div', { 'tt-action': 'live-reminders', 'for': realName, 'remind': hasReminder, 'action-origin': 'foreign', style: `animation:1s fade-in 1;` },
-                f('button', {
-                    onmouseup: async event => {
-                        let { currentTarget, isTrusted = false, button = -1 } = event;
+                onclick: ({ currentTarget }) => {
+                    Cache.load('LiveReminders', async({ LiveReminders }) => {
+                        try {
+                            LiveReminders = JSON.parse(LiveReminders || '{}');
+                        } catch(error) {
+                            // Probably an object already...
+                            LiveReminders ??= {};
+                        }
 
-                        if(!!button)
-                            return /* Not the primary button */;
+                        let reminderName = STREAMER.name,
+                            realName = (Object.keys(LiveReminders).find(name => name.equals(reminderName))),
+                            notReminded = empty(realName);
 
-                        Cache.load('LiveReminders', async({ LiveReminders }) => {
-                            try {
-                                LiveReminders = JSON.parse(LiveReminders || '{}');
-                            } catch(error) {
-                                // Probably an object already...
-                                LiveReminders ??= {};
-                            }
+                        // Add the reminder...
+                        if(notReminded)
+                            // Without a start time, `new Date(undefined)` is saved as `null`: use now instead
+                            LiveReminders[reminderName] = (STREAMER.live? new Date(STREAMER?.data?.actualStartTime ?? Date.now()): STREAMER?.data?.lastSeen ?? new Date);
+                        // Remove the reminder...
+                        else
+                            delete LiveReminders[reminderName];
 
-                            let s = string => string.replace(/$/, "'").replace(/(?<!s)'$/, "'s"),
-                                reminderName = STREAMER.name,
-                                realName = (Object.keys(LiveReminders).find(name => name.equals(reminderName))),
-                                notReminded = empty(realName),
-                                tense = (parseBool(Settings.keep_live_reminders)? '': ' next'),
-                                stream_s = 'stream'.pluralSuffix(+!!tense),
-                                [title, subtitle, icon] = [
-                                    ['Remind me', `Receive a notification for ${ s(STREAMER.name) }${ tense } live ${ stream_s }`, 'inform'],
-                                    ['Reminder set', `You will receive a notification for ${ s(STREAMER.name) }${ tense } live ${ stream_s }`, 'notify']
-                                ][+!!notReminded];
+                        SetTool(currentTarget, { enabled: notReminded, subtitle: ReminderLine(reminderName, notReminded) });
+                        currentTarget.closest('[tt-action]').setAttribute('remind', notReminded);
 
-                            icon = Glyphs.modify(icon, { style: 'fill:var(--user-contrast-color)!important', height: '20px', width: '20px' });
+                        let message = `${ ReminderLine(`<a href="/${ reminderName }">${ reminderName }</a>`, notReminded) }.`;
 
-                            $('.tt-action-icon', currentTarget).innerHTML = icon;
-                            $('.tt-action-title', currentTarget).innerText = title;
-                            $('.tt-action-subtitle', currentTarget).innerText = subtitle;
-
-                            // Add the reminder...
-                            let message;
-                            if(notReminded) {
-                                message = `You'll be notified when <a href="/${ reminderName }">${ reminderName }</a> goes live.`;
-                                // Without a start time, `new Date(undefined)` is saved as `null`: use now instead
-                                LiveReminders[reminderName] = (STREAMER.live? new Date(STREAMER?.data?.actualStartTime ?? Date.now()): STREAMER?.data?.lastSeen ?? new Date);
-                            }
-                            // Remove the reminder...
-                            else {
-                                message = `Reminder for <a href="/${ reminderName }">${ reminderName }</a> removed successfully!`;
-                                delete LiveReminders[reminderName];
-                            }
-
-                            currentTarget.closest('[tt-action]').setAttribute('remind', notReminded);
-
-                            // @FIXME: Live Reminder alerts will not display if another alert is present...
-                            Cache.save({ LiveReminders }, () => Settings.set({ 'LIVE_REMINDERS': Object.keys(LiveReminders) }).then(() => parseBool(message) && confirm.timed(message, 7000)).catch($warn));
-                        });
-                    },
-                }, f.div(
-                    f('.tt-action-icon').html(icon),
-                    f.div(
-                        f('p.tw-title.tt-action-title').with(title),
-                        f('p.tt-action-subtitle').with(subtitle)
-                    )
-                ))
-            );
+                        // @FIXME: Live Reminder alerts will not display if another alert is present...
+                        Cache.save({ LiveReminders }, () => Settings.set({ 'LIVE_REMINDERS': Object.keys(LiveReminders) }).then(() => confirm.timed(message, 7000)).catch($warn));
+                    });
+                },
+            });
 
             actionPanel.append(action);
+            PlaceTools(actionPanel);
 
             // @performance
             PrepareForGarbageCollection(LiveReminders);
@@ -17180,91 +17251,69 @@ let Initialize = async(START_OVER = false) => {
                 DVRChannels ??= {};
             }
 
-            let f = furnish,
-                s = string => string.replace(/$/, "'").replace(/(?<!s)'$/, "'s"),
-                DVR_ID = STREAMER.name.toLowerCase(),
-                enabled = parseBool(DVRChannels[DVR_ID]?.length),
-                [title, subtitle, icon] = [
-                    ['Turn DVR on', `${ s(STREAMER.name) } live streams will be recorded`, 'host'],
-                    ['Turn DVR off', `${ s(STREAMER.name) } live streams will no longer be recorded`, 'clip']
-                ][+!!enabled];
+            // The line under "DVR": what's true now
+            let DVRLine = (name, on) => (on? `TTV Tools records ${ Possessive(name) } live streams`: `TTV Tools doesn't record ${ Possessive(name) } live streams`);
 
-            icon = Glyphs.modify(icon, { style: 'fill:var(--user-contrast-color)!important', height: '20px', width: '20px' });
+            let DVR_ID = STREAMER.name.toLowerCase(),
+                enabled = parseBool(DVRChannels[DVR_ID]?.length);
 
             // Create the action button...
-            action =
-            f('div', { 'tt-action': 'auto-dvr', 'for': DVR_ID, enabled, 'action-origin': 'foreign', style: `animation:1s fade-in 1;` },
-                f('button', {
-                    onmouseup: async event => {
-                        let { currentTarget, isTrusted = false, button = -1 } = event;
+            let action = MakeTool({
+                action: 'auto-dvr',
+                owner: DVR_ID,
+                enabled,
+                title: 'DVR',
+                subtitle: DVRLine(STREAMER.name, enabled),
+                icon: 'clip',
 
-                        if(!!button)
-                            return /* Not the primary button */;
+                onclick: ({ currentTarget }) => {
+                    Cache.load('DVRChannels', async({ DVRChannels }) => {
+                        try {
+                            DVRChannels = JSON.parse(DVRChannels || '{}');
+                        } catch(error) {
+                            // Probably an object already...
+                            DVRChannels ??= {};
+                        }
 
-                        Cache.load('DVRChannels', async({ DVRChannels }) => {
-                            try {
-                                DVRChannels = JSON.parse(DVRChannels || '{}');
-                            } catch(error) {
-                                // Probably an object already...
-                                DVRChannels ??= {};
-                            }
+                        let DVR_ID = STREAMER.name.toLowerCase(),
+                            enabled = !parseBool(DVRChannels[DVR_ID]?.length);
 
-                            let s = string => string.replace(/$/, "'").replace(/(?<!s)'$/, "'s"),
-                                DVR_ID = STREAMER.name.toLowerCase(),
-                                enabled = !parseBool(DVRChannels[DVR_ID]?.length),
-                                [title, subtitle, icon] = [
-                                    ['Turn DVR on', `${ s(STREAMER.name) } live streams will be recorded`, 'host'],
-                                    ['Turn DVR off', `${ s(STREAMER.name) } live streams will no longer be recorded`, 'clip']
-                                ][+!!enabled];
+                        // Add the DVR...
+                        let message;
+                        if(enabled) {
+                            message = `${ DVRLine(STREAMER.name, true) }.`;
 
-                            icon = Glyphs.modify(icon, { style: 'fill:var(--user-contrast-color)!important', height: '20px', width: '20px' });
+                            DVRChannels[DVR_ID] = DVR_CLIP_PRECOMP_NAME;
 
-                            $('.tt-action-icon', currentTarget).innerHTML = icon;
-                            $('.tt-action-title', currentTarget).textContent = title;
-                            $('.tt-action-subtitle', currentTarget).textContent = subtitle;
+                            when.nullish(() => $('[data-a-target*="ad-countdown"i]'))
+                                .then(() => {
+                                    SetQuality(VideoClips.quality, 'auto').then(() => {
+                                        MASTER_VIDEO.DEFAULT_RECORDING = Recording.proxy(MASTER_VIDEO, { name: 'AUTO_DVR', as: DVRName(), mimeType: `video/${ VideoClips.filetype }`, hidden: !Settings.show_stats });
 
-                            // Add the DVR...
-                            let message;
-                            if(enabled) {
-                                message = `${ s(STREAMER.name) } streams will be recorded.`;
-
-                                DVRChannels[DVR_ID] = DVR_CLIP_PRECOMP_NAME;
-
-                                when.nullish(() => $('[data-a-target*="ad-countdown"i]'))
-                                    .then(() => {
-                                        SetQuality(VideoClips.quality, 'auto').then(() => {
-                                            MASTER_VIDEO.DEFAULT_RECORDING = Recording.proxy(MASTER_VIDEO, { name: 'AUTO_DVR', as: DVRName(), mimeType: `video/${ VideoClips.filetype }`, hidden: !Settings.show_stats });
-
-                                            MASTER_VIDEO.DEFAULT_RECORDING.done.then(Handlers.__MASTER_AUTO_DVR_HANDLER__).catch($warn);
-                                        });
+                                        MASTER_VIDEO.DEFAULT_RECORDING.done.then(Handlers.__MASTER_AUTO_DVR_HANDLER__).catch($warn);
                                     });
-                            }
-                            // Remove the DVR...
-                            else {
-                                message = `${ STREAMER.name } will not be recorded.`;
+                                });
+                        }
+                        // Remove the DVR...
+                        else {
+                            message = `${ DVRLine(STREAMER.name, false) }.`;
 
-                                delete DVRChannels[DVR_ID];
+                            delete DVRChannels[DVR_ID];
 
-                                // The DVR's handler saves it once the last chunk is in
-                                MASTER_VIDEO.DEFAULT_RECORDING?.stop();
-                            }
+                            // The DVR's handler saves it once the last chunk is in
+                            MASTER_VIDEO.DEFAULT_RECORDING?.stop();
+                        }
 
-                            currentTarget.closest('[tt-action]').setAttribute('enabled', enabled);
+                        SetTool(currentTarget, { enabled, subtitle: DVRLine(STREAMER.name, enabled) });
 
-                            // @FIXME: Live Reminder alerts will not display if another alert is present...
-                            Cache.save({ DVRChannels }, () => Settings.set({ 'DVR_CHANNELS': Object.keys(DVRChannels) }).then(() => parseBool(message) && alert.timed(message, 7000)).catch($warn));
-                        });
-                    },
-                }, f.div(
-                    f('.tt-action-icon').html(icon),
-                    f.div(
-                        f('p.tw-title.tt-action-title').with(title),
-                        f('p.tt-action-subtitle').with(subtitle)
-                    )
-                ))
-            );
+                        // @FIXME: Live Reminder alerts will not display if another alert is present...
+                        Cache.save({ DVRChannels }, () => Settings.set({ 'DVR_CHANNELS': Object.keys(DVRChannels) }).then(() => parseBool(message) && alert.timed(message, 7000)).catch($warn));
+                    });
+                },
+            });
 
             actionPanel.append(action);
+            PlaceTools(actionPanel);
 
             // Run DVR if enabled...
             if(enabled && !STREAMER.redo) {
@@ -17612,7 +17661,7 @@ let Initialize = async(START_OVER = false) => {
      * - One Twitch tab checks the marked channels every minute (a lock picks it; another tab takes over when it closes)
      * - The background picks the tab: a random channel tab with Up Next off that isn't already on a marked live channel.
      *   None → nothing (it tries again on the next check). Several marked channels live: first come, first served
-     * - The button sits under DVR on the channel's About panel
+     * - The button is one of the Channel Tools on the channel's About panel
      */
     let MaxWatchtimeLoad = () => new Promise(resolve => {
         Cache.load('MaxWatchtime', ({ MaxWatchtime }) => {
@@ -17626,10 +17675,8 @@ let Initialize = async(START_OVER = false) => {
         });
     });
 
-    let MaxWatchtimeLabel = (name, on) => [
-        ['Turn Max Watchtime on', `When ${ name } goes live, another tab goes there (Up Next › One Instance)`, 'fire'],
-        ['Turn Max Watchtime off', `When ${ name } goes live, another tab goes there (Up Next › One Instance)`, 'leave'],
-    ][+!!on];
+    // The line under "Max Watchtime": what's true now
+    let MaxWatchtimeLine = (name, on) => (on? `Another tab goes to ${ name } when it goes live`: `No tab goes to ${ name } when it goes live`);
 
     Handlers.max_watchtime = async() => {
         new StopWatch('max_watchtime');
@@ -17641,68 +17688,48 @@ let Initialize = async(START_OVER = false) => {
         if(nullish(actionPanel) || !/^\w+$/.test(login ?? '') || RESERVED_TWITCH_PATHNAMES.test(location.pathname))
             return StopWatch.stop('max_watchtime');
 
-        let action = $('[tt-action="max-watchtime"i]', actionPanel),
-            dvr = $('[tt-action="auto-dvr"i]', actionPanel);
-
-        // Already there: keep it under DVR (DVR's button can come after it), or last without DVR
-        if(defined(action)) {
-            if(defined(dvr) && dvr.nextElementSibling != action)
-                dvr.after(action);
-            else if(nullish(dvr) && actionPanel.lastElementChild != action)
-                actionPanel.append(action);
+        // Already there: keep the Channel Tools in order (the others can come after it)
+        if($.defined('[tt-action="max-watchtime"i]', actionPanel)) {
+            PlaceTools(actionPanel);
 
             return StopWatch.stop('max_watchtime');
         }
 
-        let enabled = defined((await MaxWatchtimeLoad())[login]),
-            [title, subtitle, icon] = MaxWatchtimeLabel(name, enabled),
-            f = furnish;
+        let enabled = defined((await MaxWatchtimeLoad())[login]);
 
         // Another run placed it while this one waited
         if($.defined('[tt-action="max-watchtime"i]', actionPanel))
             return StopWatch.stop('max_watchtime');
 
-        action =
-        f('div', { 'tt-action': 'max-watchtime', 'for': login, enabled, 'action-origin': 'foreign', style: `animation:1s fade-in 1;` },
-            f('button', {
-                onmouseup: async event => {
-                    let { currentTarget, button = -1 } = event;
+        let action = MakeTool({
+            action: 'max-watchtime',
+            owner: login,
+            enabled,
+            title: 'Max Watchtime',
+            subtitle: MaxWatchtimeLine(name, enabled),
+            note: 'Needs Up Next › One Instance',
+            icon: 'fire',
 
-                    if(!!button)
-                        return /* Not the primary button */;
+            onclick: async({ currentTarget }) => {
+                let MaxWatchtime = await MaxWatchtimeLoad(),
+                    on = nullish(MaxWatchtime[login]);
 
-                    let MaxWatchtime = await MaxWatchtimeLoad(),
-                        on = nullish(MaxWatchtime[login]),
-                        [title, subtitle, icon] = MaxWatchtimeLabel(name, on);
+                if(on)
+                    MaxWatchtime[login] = name;
+                else
+                    delete MaxWatchtime[login];
 
-                    if(on)
-                        MaxWatchtime[login] = name;
-                    else
-                        delete MaxWatchtime[login];
+                SetTool(currentTarget, { enabled: on, subtitle: MaxWatchtimeLine(name, on) });
 
-                    $('.tt-action-icon', currentTarget).innerHTML = Glyphs.modify(icon, { style: 'fill:var(--user-contrast-color)!important', height: '20px', width: '20px' });
-                    $('.tt-action-title', currentTarget).textContent = title;
-                    $('.tt-action-subtitle', currentTarget).textContent = subtitle;
-                    currentTarget.closest('[tt-action]').setAttribute('enabled', on);
+                Cache.save({ MaxWatchtime }, () => Settings.set({ 'MAX_WATCHTIME': Object.keys(MaxWatchtime) })
+                    .then(() => alert.timed(on? `${ MaxWatchtimeLine(name, true) }. Needs Up Next › One Instance (or Up Next off).`: `${ MaxWatchtimeLine(name, false) }.`, 7000))
+                    .catch($warn)
+                );
+            },
+        });
 
-                    Cache.save({ MaxWatchtime }, () => Settings.set({ 'MAX_WATCHTIME': Object.keys(MaxWatchtime) })
-                        .then(() => alert.timed(on? `When ${ name } goes live, one of your other tabs will go there. Needs Up Next › One Instance (or Up Next off).`: `Max Watchtime is off for ${ name }.`, 7000))
-                        .catch($warn)
-                    );
-                },
-            }, f.div(
-                f('.tt-action-icon').html(Glyphs.modify(icon, { style: 'fill:var(--user-contrast-color)!important', height: '20px', width: '20px' })),
-                f.div(
-                    f('p.tw-title.tt-action-title').with(title),
-                    f('p.tt-action-subtitle').with(subtitle)
-                )
-            ))
-        );
-
-        if(defined(dvr))
-            dvr.after(action);
-        else
-            actionPanel.append(action);
+        actionPanel.append(action);
+        PlaceTools(actionPanel);
 
         StopWatch.stop('max_watchtime');
     };
@@ -17751,6 +17778,149 @@ let Initialize = async(START_OVER = false) => {
 
         RegisterJob('max_watchtime');
         MaxWatchtimeChecker();
+    }
+
+    /*** Always Redo
+     * A per-channel status, like DVR and Max Watchtime. A marked channel always gets Redo in Up Next: every queued entry for it
+     * carries `redo=<channel>`, so it goes back into the queue after each visit.
+     * - The button is one of the Channel Tools on the channel's About panel
+     * - The tab that runs Up Next keeps the queue in step (an entry added any way gets `redo`; turning it off takes it away)
+     * - A stream that ended (`obit`) isn't re-queued, as with any redo; when the channel goes live again it comes back with `redo`
+     */
+    let ALWAYS_REDO = {},
+        ALWAYS_REDO_TICKS = 0;
+
+    let AlwaysRedoLoad = () => new Promise(resolve => {
+        Cache.load('AlwaysRedo', ({ AlwaysRedo }) => {
+            try {
+                AlwaysRedo = JSON.parse(AlwaysRedo || '{}');
+            } catch(error) {
+                // Already an object
+            }
+
+            resolve(ALWAYS_REDO = ((AlwaysRedo && typeof AlwaysRedo == 'object')? AlwaysRedo: {}));
+        });
+    });
+
+    // The line under "Always Redo": what's true now
+    let AlwaysRedoLine = (name, on) => (on? `${ name } goes back into Up Next after each visit`: `Up Next plays ${ name } once`);
+
+    // A job's address with `login` added to (or taken from) its `redo` list; `null` when nothing changes
+    let AlwaysRedoHref = (href, login, on) => {
+        let url = parseURL(href),
+            list = decodeURIComponent(url.searchParameters?.redo ?? '').split(',').filter(name => name.length),
+            has = list.some(name => name.equals(login));
+
+        if(has == on)
+            return null;
+
+        let redo = (on? [...list, login]: list.filter(name => name.unlike(login))).join(',');
+
+        return (redo.length? url.addSearch({ redo }): url.delSearch(['redo'])).href;
+    };
+
+    // Brings the queue in step with the marked channels (only in the tab that runs Up Next); `login`/`on` force one channel
+    let AlwaysRedoSync = (login = null, on = null) => {
+        if(!UP_NEXT_ALLOW_THIS_TAB || !ALL_FIRST_IN_LINE_JOBS?.length)
+            return;
+
+        let changed = false;
+
+        ALL_FIRST_IN_LINE_JOBS.forEach((job, index) => {
+            let name = parseURL(job).pathname?.slice(1)?.split('/')?.[0]?.toLowerCase();
+
+            if(!name?.length)
+                return;
+
+            let want = (defined(login) && name.equals(login)? on: (name in ALWAYS_REDO)? true: null);
+
+            // Only marked channels (or the one just turned off) are touched: a Redo set by hand stays
+            if(nullish(want))
+                return;
+
+            let href = AlwaysRedoHref(job, name, want);
+
+            if(nullish(href))
+                return;
+
+            ALL_FIRST_IN_LINE_JOBS.splice(index, 1, href);
+            changed = true;
+
+            // The first job's countdown carries its address: restart it with the new one (as the Redo button does)
+            if(!index)
+                REDO_FIRST_IN_LINE_QUEUE(href, { redo: (parseURL(href).searchParameters?.redo ?? '') });
+        });
+
+        if(changed)
+            Cache.save({ ALL_FIRST_IN_LINE_JOBS });
+    };
+
+    Handlers.always_redo = async() => {
+        new StopWatch('always_redo');
+
+        if(!(ALWAYS_REDO_TICKS++ % 5))
+            await AlwaysRedoLoad().then(() => AlwaysRedoSync());
+
+        let actionPanel = $('.about-section__actions'),
+            login = location.pathname.split('/')[1]?.toLowerCase(),
+            name = STREAMER?.name ?? login;
+
+        if(nullish(actionPanel) || !/^\w+$/.test(login ?? '') || RESERVED_TWITCH_PATHNAMES.test(location.pathname))
+            return StopWatch.stop('always_redo');
+
+        if($.defined('[tt-action="always-redo"i]', actionPanel)) {
+            PlaceTools(actionPanel);
+
+            return StopWatch.stop('always_redo');
+        }
+
+        let enabled = defined((await AlwaysRedoLoad())[login]);
+
+        // Another run placed it while this one waited
+        if($.defined('[tt-action="always-redo"i]', actionPanel))
+            return StopWatch.stop('always_redo');
+
+        let action = MakeTool({
+            action: 'always-redo',
+            owner: login,
+            enabled,
+            title: 'Always Redo',
+            subtitle: AlwaysRedoLine(name, enabled),
+            icon: 'rerun',
+
+            onclick: async({ currentTarget }) => {
+                let AlwaysRedo = await AlwaysRedoLoad(),
+                    on = nullish(AlwaysRedo[login]);
+
+                if(on)
+                    AlwaysRedo[login] = name;
+                else
+                    delete AlwaysRedo[login];
+
+                ALWAYS_REDO = AlwaysRedo;
+                SetTool(currentTarget, { enabled: on, subtitle: AlwaysRedoLine(name, on) });
+                AlwaysRedoSync(login, on);
+
+                Cache.save({ AlwaysRedo }, () => alert.timed(`${ AlwaysRedoLine(name, on) }.`, 7000));
+            },
+        });
+
+        actionPanel.append(action);
+        PlaceTools(actionPanel);
+
+        StopWatch.stop('always_redo');
+    };
+    Timers.always_redo = 1000;
+
+    Unhandlers.always_redo = () => {
+        $.all('[tt-action="always-redo"i]').map(action => action.remove());
+    };
+
+    __AlwaysRedo__:
+    if(nullish(Settings.always_redo) || parseBool(Settings.always_redo)) {
+        $remark('Adding Always Redo...');
+
+        RegisterJob('always_redo');
     }
 
     /*** Video Recovery

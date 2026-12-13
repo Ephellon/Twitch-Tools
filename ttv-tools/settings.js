@@ -130,6 +130,7 @@ let // These are option names. Anything else will be removed
         // Auto Accept Mature Content
         'auto_accept_mature',
         // Max Watchtime
+        'always_redo',
         'max_watchtime',
         // Auto-Focus*
         'auto_focus',
