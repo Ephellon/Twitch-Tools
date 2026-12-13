@@ -44,6 +44,7 @@
 ## Release History
 
 ### Version 5.35.\*
+- [`5.35.6.41`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.41) — **Always Redo**: turning it on for a live channel also puts it in Up Next (as a redo) and adds `redo` to the page's address
 - [`5.35.6.40`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.40) — **Channel Tools**: the About panel buttons are grouped and always in this order: Live Reminder, DVR, Always Redo, Max Watchtime; clearer text; the icon is colored when on and faded when off. New **Always Redo** keeps a channel in Up Next after each visit
 - [`5.35.6.39`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.39) — Up Next: new **Adding Channels** option (default: new channels go before the ones you've already watched for 5 minutes); a channel counts as live only with a live viewer count or live time; Stay Live never picks the channel it is leaving (#82); Save Your Streaks no longer collapses chat (#93) and also reads Twitch's "streak saved" message
 - [`5.35.6.38`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.38) — Store cards read the new Game Store Catalog format (`.jsonl`, from Dec 15), and still read the old `.json` files until then

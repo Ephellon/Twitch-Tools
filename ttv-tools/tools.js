@@ -17855,6 +17855,27 @@ let Initialize = async(START_OVER = false) => {
             Cache.save({ ALL_FIRST_IN_LINE_JOBS });
     };
 
+    // Turning it on while the channel is live (on its own page): the page's address gets `redo`, and, where this tab runs Up
+    // Next, the channel joins the queue as a redo. Turning it off takes this channel out of the page's `redo`
+    let AlwaysRedoMarkPage = (login, name, on) => {
+        if(!location.pathname.slice(1).split('/')[0]?.equals(login))
+            return;
+
+        let current = parseURL(location).delSearch(['tool']).href,
+            href = AlwaysRedoHref(current, login, on);
+
+        if(defined(href))
+            top.history.replaceState(top.history.state, '', href);
+
+        if(!on || !STREAMER?.live || !UP_NEXT_ALLOW_THIS_TAB || typeof Handlers?.first_in_line != 'function')
+            return;
+
+        // Queued like a redo arriving on its own page (the one way First in Line takes the channel already open); its own text,
+        // so the page's own Entry Redo (already handled) doesn't hide it
+        if(!HasJob(ALL_FIRST_IN_LINE_JOBS, location.href))
+            Handlers.first_in_line({ href: (href ?? current), innerText: `${ name } is live [Entry Redo] [Always Redo]` });
+    };
+
     Handlers.always_redo = async() => {
         new StopWatch('always_redo');
 
@@ -17899,6 +17920,7 @@ let Initialize = async(START_OVER = false) => {
 
                 ALWAYS_REDO = AlwaysRedo;
                 SetTool(currentTarget, { enabled: on, subtitle: AlwaysRedoLine(name, on) });
+                AlwaysRedoMarkPage(login, name, on);
                 AlwaysRedoSync(login, on);
 
                 Cache.save({ AlwaysRedo }, () => alert.timed(`${ AlwaysRedoLine(name, on) }.`, 7000));
