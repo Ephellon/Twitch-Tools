@@ -10835,6 +10835,44 @@ let Initialize = async(START_OVER = false) => {
                     return +/^free$|\d/i.test(String(price ?? '').trim());
                 }
 
+                // Fetches one letter shard of a Game Store Catalog store, e.g. `steam/a`. From Dec 15, 2026 the shards are JSON Lines
+                // (`.jsonl`, one compact game object per line), so whole-file `.json()` no longer works. Lines are parsed one at a time
+                // (blank or broken lines are skipped); the old `.json` array is still read when no `.jsonl` shard is published yet
+                async function fetchCatalog(store, game) {
+                    let shard = `https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/${ store }/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }`;
+
+                    return fetchURL(`${ shard }.jsonl`)
+                        .then(response => {
+                            if(!response?.ok)
+                                throw new Error(`No JSONL catalog shard (${ response?.status }): ${ shard }.jsonl`);
+
+                            return response.text();
+                        })
+                        .then(text => {
+                            let games = [];
+
+                            for(let line of text.split('\n')) {
+                                if(!line.trim().length)
+                                    continue;
+
+                                try {
+                                    games.push(JSON.parse(line));
+                                } catch(error) {
+                                    $warn(`Skipped a malformed catalog line in ${ shard }.jsonl`, error);
+                                }
+                            }
+
+                            return games;
+                        })
+                        .catch(error => {
+                            $warn(error?.message ?? error, '→ Falling back to the old .json catalog shard');
+
+                            // The `.json` shards are Git LFS files (since Dec 11, 2026): raw.githubusercontent.com only serves their
+                            // pointer, so the file itself comes from media.githubusercontent.com (also open to cross-origin requests)
+                            return fetchURL(`${ shard.replace('//raw.githubusercontent.com/', '//media.githubusercontent.com/media/') }.json`).then(r => r.json());
+                        });
+                }
+
                 /*** Get the Steam link (if applicable)
                  *       _____ _
                  *      / ____| |
@@ -10847,8 +10885,7 @@ let Initialize = async(START_OVER = false) => {
                  */
                 Steam: if(parseBool(Settings.store_integration__steam)) {
                     async function fetchSteamGame(game) {
-                        return fetchURL(`https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/steam/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }.json`)
-                            .then(r => r.json())
+                        return fetchCatalog('steam', game)
                             .then(data => {
                                 let [best, ...othr] = data.sort((prev, next) =>
                                     normalize(prev.name, [SteamRegExp, ''])
@@ -11063,8 +11100,7 @@ let Initialize = async(START_OVER = false) => {
                  */
                 PlayStation: if(parseBool(Settings.store_integration__playstation)) {
                     async function fetchPlayStationGame(game, index = 1, pages = 1) {
-                        return fetchURL(`https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/psn/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }.json`)
-                            .then(r => r.json())
+                        return fetchCatalog('psn', game)
                             .then(data => {
                                 let [best, ...othr] = data.sort((prev, next) =>
                                     normalize(prev.name, [PlayStationRegExp, ''])
@@ -11357,8 +11393,7 @@ let Initialize = async(START_OVER = false) => {
                  */
                 Xbox: if(parseBool(Settings.store_integration__xbox)) {
                     async function fetchXboxGame(game) {
-                        return fetchURL(`https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/xbox/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }.json`)
-                            .then(r => r.json())
+                        return fetchCatalog('xbox', game)
                             .then(data => {
                                 let [best, ...othr] = data.sort((prev, next) =>
                                     normalize(prev.name, [XboxRegExp, ''])
@@ -11715,8 +11750,7 @@ let Initialize = async(START_OVER = false) => {
                  */
                 Nintendo: if(parseBool(Settings.store_integration__nintendo)) {
                     async function fetchNintendoGame(game) {
-                        return fetchURL(`https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/nintendo/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }.json`)
-                            .then(r => r.json())
+                        return fetchCatalog('nintendo', game)
                             .then(data => {
                                 let [best, ...othr] = data.sort((prev, next) =>
                                     normalize(prev.name, [NintendoRegExp, ''])
@@ -12077,8 +12111,7 @@ let Initialize = async(START_OVER = false) => {
                  */
                 Epic: if(parseBool(Settings.store_integration__epic)) {
                     async function fetchEpicGame(game) {
-                        return fetchURL(`https://raw.githubusercontent.com/Ephellon/game-store-catalog/main/epic/${ (game[0].toLowerCase().replace(/[^a-z]/, '_')) }.json`)
-                            .then(r => r.json())
+                        return fetchCatalog('epic', game)
                             .then(data => {
                                 let [best, ...othr] = data.sort((prev, next) =>
                                     normalize(prev.name, [EpicRegExp, ''])
