@@ -5,10 +5,11 @@
  * - The background picks the tab (`MaxWatchtime` in background.js): a random channel tab with Up Next off that isn't
  *   already on a marked live channel. None → nothing (it tries again on the next check). Several marked channels live:
  *   first come, first served
- * - The button sits under DVR on the channel's About panel
+ * - The button is one of the Channel Tools on the channel's About panel (lib/channel-tools.js)
  */
 
 import { plugin } from '../../lib/plugins.js';
+import { makeTool, placeTools, setTool } from '../../lib/channel-tools.js';
 
 /**
  * The marked channels: `{ login: display name }`.
@@ -29,22 +30,11 @@ function load() {
 }
 
 /**
- * The button's title, subtitle and glyph.
- * @simply label(name:string, on:boolean) → array<string>
+ * The line under "Max Watchtime": what's true now.
+ * @simply watchLine(name:string, on:boolean) → string
  */
-function label(name, on) {
-    return [
-        ['Turn Max Watchtime on', `When ${ name } goes live, another tab goes there (Up Next › One Instance)`, 'fire'],
-        ['Turn Max Watchtime off', `When ${ name } goes live, another tab goes there (Up Next › One Instance)`, 'leave'],
-    ][+!!on];
-}
-
-/**
- * The button's glyph, drawn like DVR's.
- * @simply glyph(name:string) → string<SVG>
- */
-function glyph(name) {
-    return Glyphs.modify(name, { style: 'fill:var(--user-contrast-color)!important', height: '20px', width: '20px' });
+function watchLine(name, on) {
+    return (on ? `Another tab goes to ${ name } when it goes live` : `No tab goes to ${ name } when it goes live`);
 }
 
 /**
@@ -110,68 +100,48 @@ plugin({
         if(nullish(actionPanel) || !/^\w+$/.test(login ?? '') || RESERVED_TWITCH_PATHNAMES.test(location.pathname))
             return StopWatch.stop('max_watchtime');
 
-        const placed = $('[tt-action="max-watchtime"i]', actionPanel)
-            , dvr = $('[tt-action="auto-dvr"i]', actionPanel);
-
-        // Already there: keep it under DVR (DVR's button can come after it), or last without DVR
-        if(defined(placed)) {
-            if(defined(dvr) && dvr.nextElementSibling != placed)
-                dvr.after(placed);
-            else if(nullish(dvr) && actionPanel.lastElementChild != placed)
-                actionPanel.append(placed);
+        // Already there: keep the Channel Tools in order (the others can come after it)
+        if($.defined('[tt-action="max-watchtime"i]', actionPanel)) {
+            placeTools(actionPanel);
 
             return StopWatch.stop('max_watchtime');
         }
 
-        const enabled = defined((await load())[login])
-            , [title, subtitle, icon] = label(name, enabled)
-            , f = furnish;
+        const enabled = defined((await load())[login]);
 
         // Another run placed it while this one waited
         if($.defined('[tt-action="max-watchtime"i]', actionPanel))
             return StopWatch.stop('max_watchtime');
 
-        const action =
-        f('div', { 'tt-action': 'max-watchtime', 'for': login, enabled, 'action-origin': 'foreign', style: `animation:1s fade-in 1;` },
-            f('button', {
-                onmouseup: async event => {
-                    const { currentTarget, button = -1 } = event;
+        const action = makeTool({
+            action: 'max-watchtime',
+            owner: login,
+            enabled,
+            title: "Max Watchtime",
+            subtitle: watchLine(name, enabled),
+            note: "Needs Up Next › One Instance",
+            icon: 'fire',
 
-                    if(button)
-                        return /* Not the primary button */;
+            onclick: async({ currentTarget }) => {
+                const MaxWatchtime = await load()
+                    , on = nullish(MaxWatchtime[login]);
 
-                    const MaxWatchtime = await load()
-                        , on = nullish(MaxWatchtime[login])
-                        , [title, subtitle, icon] = label(name, on);
+                if(on)
+                    MaxWatchtime[login] = name;
+                else
+                    delete MaxWatchtime[login];
 
-                    if(on)
-                        MaxWatchtime[login] = name;
-                    else
-                        delete MaxWatchtime[login];
+                setTool(currentTarget, { enabled: on, subtitle: watchLine(name, on) });
 
-                    $('.tt-action-icon', currentTarget).innerHTML = glyph(icon);
-                    $('.tt-action-title', currentTarget).textContent = title;
-                    $('.tt-action-subtitle', currentTarget).textContent = subtitle;
-                    currentTarget.closest('[tt-action]').setAttribute('enabled', on);
+                Cache.save({ MaxWatchtime }, () => Settings.set({ MAX_WATCHTIME: Object.keys(MaxWatchtime) })
+                    .then(() => alert.timed(on ? `${ watchLine(name, true) }. Needs Up Next › One Instance (or Up Next off).` : `${ watchLine(name, false) }.`, 7000))
+                    .catch($warn)
+                );
+            },
+        });
 
-                    Cache.save({ MaxWatchtime }, () => Settings.set({ MAX_WATCHTIME: Object.keys(MaxWatchtime) })
-                        .then(() => alert.timed(on ? `When ${ name } goes live, one of your other tabs will go there. Needs Up Next › One Instance (or Up Next off).` : `Max Watchtime is off for ${ name }.`, 7000))
-                        .catch($warn)
-                    );
-                },
-            }, f.div(
-                f('.tt-action-icon').html(glyph(icon)),
-                f.div(
-                    f('p.tw-title.tt-action-title').with(title),
-                    f('p.tt-action-subtitle').with(subtitle)
-                )
-            ))
-        );
-
-        if(defined(dvr))
-            dvr.after(action);
-        else
-            actionPanel.append(action);
+        actionPanel.append(action);
+        placeTools(actionPanel);
 
         StopWatch.stop('max_watchtime');
     },

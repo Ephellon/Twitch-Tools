@@ -17,6 +17,7 @@ import preventRaiding11 from '../plugins/automation/prevent-raiding.settings.js'
 import primeSubscription12 from '../plugins/automation/claim-prime.settings.js';
 import stayLive13 from '../plugins/automation/stay-live.settings.js';
 import streakSaver from '../plugins/up-next/streak-saver.settings.js';
+import alwaysRedo from '../plugins/up-next/always-redo.settings.js';
 import maxWatchtime from '../plugins/up-next/max-watchtime.settings.js';
 import timeZones14 from '../plugins/automation/time-zones.settings.js';
 import viewMode15 from '../plugins/automation/view-mode.settings.js';
@@ -84,6 +85,7 @@ export default [
         sections: [
             follows7,
             autoJoin1,
+            alwaysRedo,
             maxWatchtime,
             nextChannel9,
             preventRaiding11,

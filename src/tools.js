@@ -3908,6 +3908,9 @@ let Initialize = async(START_OVER = false) => {
     // Auto DVR → src/plugins/networking/auto-dvr.js
     await TTV.run('video_clips__dvr', PLUGIN_CONTEXT);
 
+    // Always Redo → src/plugins/up-next/always-redo.js
+    await TTV.run('always_redo', PLUGIN_CONTEXT);
+
     // Max Watchtime → src/plugins/up-next/max-watchtime.js
     await TTV.run('max_watchtime', PLUGIN_CONTEXT);
 

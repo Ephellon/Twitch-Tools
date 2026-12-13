@@ -993,6 +993,32 @@ caption {
     padding-right: 1rem;
 }
 
+/* Channel Tools: the glyph shows the status (the accent color when on, a faded gray when off) */
+.tt-action-icon {
+    color: var(--color-text-alt-2, #adadb8);
+    opacity: 0.5;
+    transition: color 0.2s, opacity 0.2s;
+}
+
+[tt-action][enabled="true"i] .tt-action-icon {
+    color: var(--user-accent-color, var(--color-text-link));
+    opacity: 1;
+}
+
+[tt-tools-heading] {
+    color: var(--color-text-alt-2);
+    font-size: var(--font-size-6);
+    font-weight: var(--font-weight-semibold);
+
+    padding: 1rem 1rem 0;
+}
+
+.tt-action-note {
+    color: var(--color-text-alt-2);
+    font-size: var(--font-size-7);
+    font-style: italic;
+}
+
 .tt-action-icon + * {
     color: var(--color-text-base);
 }

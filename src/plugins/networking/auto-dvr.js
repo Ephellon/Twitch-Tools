@@ -4,6 +4,17 @@
  */
 
 import { plugin } from '../../lib/plugins.js';
+import { makeTool, placeTools, possessive, setTool } from '../../lib/channel-tools.js';
+
+/**
+ * The line under "DVR": what's true now.
+ * @param {string} name - The channel
+ * @param {boolean} on - Whether its streams are recorded
+ * @returns {string}
+ */
+function dvrLine(name, on) {
+    return (on ? `TTV Tools records ${ possessive(name) } live streams` : `TTV Tools doesn't record ${ possessive(name) } live streams`);
+}
 
 plugin({
     id: 'video_clips__dvr',
@@ -70,98 +81,68 @@ plugin({
                     DVRChannels ??= {};
                 }
 
-                let f = furnish
-                    , s = string => string.replace(/$/, "'").replace(/(?<!s)'$/, "'s")
-                    , DVR_ID = STREAMER.name.toLowerCase()
-                    , enabled = parseBool(DVRChannels[DVR_ID]?.length)
-                    , [title, subtitle, icon] = [
-                        ['Turn DVR on', `${ s(STREAMER.name) } live streams will be recorded`, 'host'],
-                        ['Turn DVR off', `${ s(STREAMER.name) } live streams will no longer be recorded`, 'clip']
-                    ][+!!enabled];
-
-                icon = Glyphs.modify(icon, { style: 'fill:var(--user-contrast-color)!important', height: '20px', width: '20px' });
+                const DVR_ID = STREAMER.name.toLowerCase()
+                    , enabled = parseBool(DVRChannels[DVR_ID]?.length);
 
                 // Create the action button...
-                const action =
-                    f('div', { 'tt-action': 'auto-dvr', 'for': DVR_ID, enabled, 'action-origin': 'foreign', style: `animation:1s fade-in 1;` },
-                    f('button', {
-                        onmouseup: async event => {
-                            const { currentTarget, isTrusted = false, button = -1 } = event;
+                const action = makeTool({
+                    action: 'auto-dvr',
+                    owner: DVR_ID,
+                    enabled,
+                    title: "DVR",
+                    subtitle: dvrLine(STREAMER.name, enabled),
+                    icon: 'clip',
 
-                            if(button)
-                                return /* Not the primary button */;
+                    onclick: ({ currentTarget }) => {
+                        Cache.load('DVRChannels', async({ DVRChannels }) => {
+                            try {
+                                DVRChannels = JSON.parse(DVRChannels || '{}');
+                            } catch(error) {
+                                // Probably an object already...
+                                DVRChannels ??= {};
+                            }
 
-                            Cache.load('DVRChannels', async({ DVRChannels }) => {
-                                try {
-                                    DVRChannels = JSON.parse(DVRChannels || '{}');
-                                } catch(error) {
-                                    // Probably an object already...
-                                    DVRChannels ??= {};
-                                }
+                            const DVR_ID = STREAMER.name.toLowerCase()
+                                , enabled = !parseBool(DVRChannels[DVR_ID]?.length);
 
-                                /**
-                                 * Converts a string to its possessive form.
-                                 * @param {string} string - The string to modify
-                                 * @returns {string} The possessive version of the string
-                                 */
-                                let s = string => string.replace(/$/, "'").replace(/(?<!s)'$/, "'s")
-                                    , DVR_ID = STREAMER.name.toLowerCase()
-                                    , enabled = !parseBool(DVRChannels[DVR_ID]?.length)
-                                    , [title, subtitle, icon] = [
-                                        ['Turn DVR on', `${ s(STREAMER.name) } live streams will be recorded`, 'host'],
-                                        ['Turn DVR off', `${ s(STREAMER.name) } live streams will no longer be recorded`, 'clip']
-                                    ][+!!enabled];
+                            // Add the DVR...
+                            let message;
 
-                                icon = Glyphs.modify(icon, { style: 'fill:var(--user-contrast-color)!important', height: '20px', width: '20px' });
+                            if(enabled) {
+                                message = `${ dvrLine(STREAMER.name, true) }.`;
 
-                                $('.tt-action-icon', currentTarget).innerHTML = icon;
-                                $('.tt-action-title', currentTarget).textContent = title;
-                                $('.tt-action-subtitle', currentTarget).textContent = subtitle;
+                                DVRChannels[DVR_ID] = DVR_CLIP_PRECOMP_NAME;
 
-                                // Add the DVR...
-                                let message;
+                                when.nullish(() => $('[data-a-target*="ad-countdown"i]'))
+                                    .then(() => {
+                                        SetQuality(VideoClips.quality, 'auto').then(() => {
+                                            // A fresh name (not the previous recording's), so a leftover reads right
+                                            MASTER_VIDEO.DEFAULT_RECORDING = Recording.proxy(MASTER_VIDEO, { name: 'AUTO_DVR', as: DVRName(), mimeType: `video/${ VideoClips.filetype }`, hidden: !Settings.show_stats });
 
-                                if(enabled) {
-                                    message = `${ s(STREAMER.name) } streams will be recorded.`;
-
-                                    DVRChannels[DVR_ID] = DVR_CLIP_PRECOMP_NAME;
-
-                                    when.nullish(() => $('[data-a-target*="ad-countdown"i]'))
-                                        .then(() => {
-                                            SetQuality(VideoClips.quality, 'auto').then(() => {
-                                                // A fresh name (not the previous recording's), so a leftover reads right
-                                                MASTER_VIDEO.DEFAULT_RECORDING = Recording.proxy(MASTER_VIDEO, { name: 'AUTO_DVR', as: DVRName(), mimeType: `video/${ VideoClips.filetype }`, hidden: !Settings.show_stats });
-
-                                                MASTER_VIDEO.DEFAULT_RECORDING.done.then(Handlers.__MASTER_AUTO_DVR_HANDLER__).catch($warn);
-                                            });
+                                            MASTER_VIDEO.DEFAULT_RECORDING.done.then(Handlers.__MASTER_AUTO_DVR_HANDLER__).catch($warn);
                                         });
-                                }
-                                // Remove the DVR...
-                                else {
-                                    message = `${ STREAMER.name } will not be recorded.`;
+                                    });
+                            }
+                            // Remove the DVR...
+                            else {
+                                message = `${ dvrLine(STREAMER.name, false) }.`;
 
-                                    delete DVRChannels[DVR_ID];
+                                delete DVRChannels[DVR_ID];
 
-                                    // The DVR's handler saves it once the last chunk is in
-                                    MASTER_VIDEO.DEFAULT_RECORDING?.stop();
-                                }
+                                // The DVR's handler saves it once the last chunk is in
+                                MASTER_VIDEO.DEFAULT_RECORDING?.stop();
+                            }
 
-                                currentTarget.closest('[tt-action]').setAttribute('enabled', enabled);
+                            setTool(currentTarget, { enabled, subtitle: dvrLine(STREAMER.name, enabled) });
 
-                                // @FIXME: Live Reminder alerts will not display if another alert is present...
-                                Cache.save({ DVRChannels }, () => Settings.set({ 'DVR_CHANNELS': Object.keys(DVRChannels) }).then(() => parseBool(message) && alert.timed(message, 7000)).catch($warn));
-                            });
-                        },
-                    }, f.div(
-                        f('.tt-action-icon').html(icon),
-                        f.div(
-                            f('p.tw-title.tt-action-title').with(title),
-                            f('p.tt-action-subtitle').with(subtitle)
-                        )
-                    ))
-                    );
+                            // @FIXME: Live Reminder alerts will not display if another alert is present...
+                            Cache.save({ DVRChannels }, () => Settings.set({ 'DVR_CHANNELS': Object.keys(DVRChannels) }).then(() => parseBool(message) && alert.timed(message, 7000)).catch($warn));
+                        });
+                    },
+                });
 
                 actionPanel.append(action);
+                placeTools(actionPanel);
 
                 // Run DVR if enabled...
                 if(enabled && !STREAMER.redo) {

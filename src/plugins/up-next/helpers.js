@@ -91,8 +91,9 @@ plugin({
             else if(nullish(search)) {
                 // The page's search rides along, but never over the job's own, and never the job-only `redo`/`tool`:
                 // the page's `redo` named another channel, so a redo job wasn't re-queued when it arrived (owner KI)
+                // …nor `tt-seen`: it's this page's (watched 5 min), not the next channel's
                 const job = parseURL(url)
-                    , { redo, tool, ...page } = (parseURL(location.href).searchParameters ?? {});
+                    , { redo, tool, 'tt-seen': seen, ...page } = (parseURL(location.href).searchParameters ?? {});
 
                 url = job.addSearch({ ...page, ...(job.searchParameters ?? {}) });
             } else

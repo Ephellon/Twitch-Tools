@@ -19,7 +19,7 @@ export default {
             text: "When a marked channel goes live, one of your other Twitch tabs goes to it right away and stays until the stream ends.",
         },
         {
-            text: "Needs <b>Up Next</b> › <em>One Instance</em> on (the <b>Up Next</b> tab is never used), or <b>Up Next</b> off. Mark a channel with the <b>Max Watchtime</b> button on its About panel, under DVR.",
+            text: "Needs <b>Up Next</b> › <em>One Instance</em> on (the <b>Up Next</b> tab is never used), or <b>Up Next</b> off. Mark a channel with the <b>Max Watchtime</b> button in <b>Channel Tools</b>, on its About panel.",
         },
     ],
     settings: {

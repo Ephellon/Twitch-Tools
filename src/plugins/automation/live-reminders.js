@@ -4,6 +4,18 @@
  */
 
 import { plugin } from '../../lib/plugins.js';
+import { makeTool, placeTools, setTool } from '../../lib/channel-tools.js';
+
+/**
+ * The line under "Live Reminder": what's true now.
+ * @param {string} name - The channel (text or markup)
+ * @param {boolean} on - Whether a reminder is set
+ * @returns {string}
+ */
+function reminderLine(name, on) {
+    // Without "Keep Reminders", a reminder is used up by the next stream
+    return (on ? `You get a notification when ${ name } goes live${ parseBool(Settings.keep_live_reminders) ? '' : ' next' }` : `You get no notification when ${ name } goes live`);
+}
 
 plugin({
     id: 'live_reminders',
@@ -23,10 +35,11 @@ plugin({
         if(nullish(actionPanel))
             return StopWatch.stop('live_reminders');
 
-        let action = $('[tt-action="live-reminders"i]', actionPanel);
+        if($.defined('[tt-action="live-reminders"i]', actionPanel)) {
+            placeTools(actionPanel);
 
-        if(defined(action))
             return StopWatch.stop('live_reminders');
+        }
 
         Cache.load('LiveReminders', async({ LiveReminders }) => {
             try {
@@ -36,90 +49,53 @@ plugin({
                 LiveReminders ??= {};
             }
 
-            let f = furnish
-                , s = string => string.replace(/$/, "'").replace(/(?<!s)'$/, "'s")
-                , reminderName = STREAMER.name
+            const reminderName = STREAMER.name
                 , realName = (Object.keys(LiveReminders).find(name => name.equals(reminderName)))
-                , hasReminder = sated(realName)
-                , tense = (parseBool(Settings.keep_live_reminders) ? '' : ' next')
-                , stream_s = 'stream'.pluralSuffix(+!!tense)
-                , [title, subtitle, icon] = [
-                    ['Remind me', `Receive a notification for ${ s(STREAMER.name) }${ tense } live ${ stream_s }`, 'inform'],
-                    ['Reminder set', `You will receive a notification for ${ s(STREAMER.name) }${ tense } live ${ stream_s }`, 'notify']
-                ][+!!hasReminder];
+                , hasReminder = sated(realName);
 
-            icon = Glyphs.modify(icon, { style: 'fill:var(--user-contrast-color)!important', height: '20px', width: '20px' });
+            const action = makeTool({
+                action: 'live-reminders',
+                owner: realName,
+                enabled: hasReminder,
+                title: "Live Reminder",
+                subtitle: reminderLine(reminderName, hasReminder),
+                icon: 'notify',
+                attributes: { remind: hasReminder },
 
-            // Create the action button...
-            action =
-                f('div', { 'tt-action': 'live-reminders', 'for': realName, 'remind': hasReminder, 'action-origin': 'foreign', style: `animation:1s fade-in 1;` },
-                f('button', {
-                    onmouseup: async event => {
-                        const { currentTarget, isTrusted = false, button = -1 } = event;
+                onclick: ({ currentTarget }) => {
+                    Cache.load('LiveReminders', async({ LiveReminders }) => {
+                        try {
+                            LiveReminders = JSON.parse(LiveReminders || '{}');
+                        } catch(error) {
+                            // Probably an object already...
+                            LiveReminders ??= {};
+                        }
 
-                        if(button)
-                            return /* Not the primary button */;
+                        const reminderName = STREAMER.name
+                            , realName = (Object.keys(LiveReminders).find(name => name.equals(reminderName)))
+                            , notReminded = empty(realName);
 
-                        Cache.load('LiveReminders', async({ LiveReminders }) => {
-                            try {
-                                LiveReminders = JSON.parse(LiveReminders || '{}');
-                            } catch(error) {
-                                // Probably an object already...
-                                LiveReminders ??= {};
-                            }
+                        // Add the reminder...
+                        if(notReminded)
+                            // Without a start time, `new Date(undefined)` is saved as `null`: use now instead
+                            LiveReminders[reminderName] = (STREAMER.live ? new Date(STREAMER?.data?.actualStartTime ?? Date.now()) : STREAMER?.data?.lastSeen ?? new Date);
+                        // Remove the reminder...
+                        else
+                            delete LiveReminders[reminderName];
 
-                            /**
-                             * Formats a string to be possessive by adding "'s".
-                             * @param {string} string - The text to modify
-                             * @returns {string} The string with possessive punctuation
-                             */
-                            let s = string => string.replace(/$/, "'").replace(/(?<!s)'$/, "'s")
-                                , reminderName = STREAMER.name
-                                , realName = (Object.keys(LiveReminders).find(name => name.equals(reminderName)))
-                                , notReminded = empty(realName)
-                                , tense = (parseBool(Settings.keep_live_reminders) ? '' : ' next')
-                                , stream_s = 'stream'.pluralSuffix(+!!tense)
-                                , [title, subtitle, icon] = [
-                                    ['Remind me', `Receive a notification for ${ s(STREAMER.name) }${ tense } live ${ stream_s }`, 'inform'],
-                                    ['Reminder set', `You will receive a notification for ${ s(STREAMER.name) }${ tense } live ${ stream_s }`, 'notify']
-                                ][+!!notReminded];
+                        setTool(currentTarget, { enabled: notReminded, subtitle: reminderLine(reminderName, notReminded) });
+                        currentTarget.closest('[tt-action]').setAttribute('remind', notReminded);
 
-                            icon = Glyphs.modify(icon, { style: 'fill:var(--user-contrast-color)!important', height: '20px', width: '20px' });
+                        const message = `${ reminderLine(`<a href="/${ reminderName }">${ reminderName }</a>`, notReminded) }.`;
 
-                            $('.tt-action-icon', currentTarget).innerHTML = icon;
-                            $('.tt-action-title', currentTarget).innerText = title;
-                            $('.tt-action-subtitle', currentTarget).innerText = subtitle;
-
-                            // Add the reminder...
-                            let message;
-
-                            if(notReminded) {
-                                message = `You'll be notified when <a href="/${ reminderName }">${ reminderName }</a> goes live.`;
-                                // Without a start time, `new Date(undefined)` is saved as `null`: use now instead
-                                LiveReminders[reminderName] = (STREAMER.live ? new Date(STREAMER?.data?.actualStartTime ?? Date.now()) : STREAMER?.data?.lastSeen ?? new Date);
-                            }
-                            // Remove the reminder...
-                            else {
-                                message = `Reminder for <a href="/${ reminderName }">${ reminderName }</a> removed successfully!`;
-                                delete LiveReminders[reminderName];
-                            }
-
-                            currentTarget.closest('[tt-action]').setAttribute('remind', notReminded);
-
-                            // @FIXME: Live Reminder alerts will not display if another alert is present...
-                            Cache.save({ LiveReminders }, () => Settings.set({ 'LIVE_REMINDERS': Object.keys(LiveReminders) }).then(() => parseBool(message) && confirm.timed(message, 7000)).catch($warn));
-                        });
-                    },
-                }, f.div(
-                    f('.tt-action-icon').html(icon),
-                    f.div(
-                        f('p.tw-title.tt-action-title').with(title),
-                        f('p.tt-action-subtitle').with(subtitle)
-                    )
-                ))
-                );
+                        // @FIXME: Live Reminder alerts will not display if another alert is present...
+                        Cache.save({ LiveReminders }, () => Settings.set({ 'LIVE_REMINDERS': Object.keys(LiveReminders) }).then(() => confirm.timed(message, 7000)).catch($warn));
+                    });
+                },
+            });
 
             actionPanel.append(action);
+            placeTools(actionPanel);
 
             // @performance
             PrepareForGarbageCollection(LiveReminders);
