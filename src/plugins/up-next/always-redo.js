@@ -101,6 +101,30 @@ function syncQueue(login = null, on = null) {
         Cache.save({ ALL_FIRST_IN_LINE_JOBS });
 }
 
+/**
+ * Turning it on while the channel is live (on its own page): the page's address gets `redo`, and, where this tab runs Up
+ * Next, the channel joins the queue as a redo. Turning it off takes this channel out of the page's `redo`.
+ * @simply markPage(login:string, name:string, on:boolean) → undefined
+ */
+function markPage(login, name, on) {
+    if(!location.pathname.slice(1).split('/')[0]?.equals(login))
+        return;
+
+    const current = parseURL(location).delSearch(['tool']).href
+        , href = withRedo(current, login, on);
+
+    if(defined(href))
+        top.history.replaceState(top.history.state, '', href);
+
+    if(!on || !STREAMER?.live || !UP_NEXT_ALLOW_THIS_TAB || typeof Handlers?.first_in_line != 'function')
+        return;
+
+    // Queued like a redo arriving on its own page (the one way First in Line takes the channel already open); its own text,
+    // so the page's own Entry Redo (already handled) doesn't hide it
+    if(!HasJob(ALL_FIRST_IN_LINE_JOBS, location.href))
+        Handlers.first_in_line({ href: (href ?? current), innerText: `${ name } is live [Entry Redo] [Always Redo]` });
+}
+
 plugin({
     id: 'always_redo',
     timer: 1000,
@@ -162,6 +186,7 @@ plugin({
 
                 marked = AlwaysRedo;
                 setTool(currentTarget, { enabled: on, subtitle: redoLine(name, on) });
+                markPage(login, name, on);
                 syncQueue(login, on);
 
                 Cache.save({ AlwaysRedo }, () => alert.timed(`${ redoLine(name, on) }.`, 7000));
