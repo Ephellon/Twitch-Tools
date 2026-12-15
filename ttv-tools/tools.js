@@ -4129,6 +4129,15 @@ function Possessive(name) {
 }
 
 /**
+ * A Channel Tools glyph's color: the channel's own color when on, dark gray when off. Set as a style (not the `fill`
+ * attribute, which can't read `var()`), and again on every toggle.
+ * @simply ToolColor(enabled:boolean) → string
+ */
+function ToolColor(enabled) {
+    return (enabled? (STREAMER?.tint || 'var(--channel-color)'): '#444');
+}
+
+/**
  * Builds a Channel Tools button: `{ action, owner, enabled, title, subtitle, note?, icon, onclick, attributes? }`.
  * @simply MakeTool(options:object) → Element
  */
@@ -4147,12 +4156,7 @@ function MakeTool({ action, owner, enabled, title, subtitle, note, icon, onclick
                 onclick(event);
             },
         }, f.div(
-            f('.tt-action-icon').html(Glyphs.modify(icon, {
-                height: '20px', width: '20px',
-                fill: !!enabled
-                    ? (STREAMER.tint || 'var(--channel-color)')
-                    : '#444'
-            })),
+            f('.tt-action-icon').html(Glyphs.modify(icon, { height: '20px', width: '20px', style: `fill:${ ToolColor(enabled) }` })),
             f.div(
                 f('p.tw-title.tt-action-title').with(title),
                 f('p.tt-action-subtitle').with(subtitle),
@@ -4174,6 +4178,7 @@ function SetTool(element, { enabled, subtitle }) {
         return;
 
     tool.setAttribute('enabled', !!enabled);
+    $('.tt-action-icon svg', tool)?.style?.setProperty('fill', ToolColor(enabled));
     button?.setAttribute('aria-pressed', !!enabled);
     button?.setAttribute('title', (enabled? 'Click to turn off': 'Click to turn on'));
 
