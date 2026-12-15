@@ -4147,7 +4147,12 @@ function MakeTool({ action, owner, enabled, title, subtitle, note, icon, onclick
                 onclick(event);
             },
         }, f.div(
-            f('.tt-action-icon').html(Glyphs.modify(icon, { height: '20px', width: '20px' })),
+            f('.tt-action-icon').html(Glyphs.modify(icon, {
+                height: '20px', width: '20px',
+                fill: !!enabled
+                    ? (STREAMER.tint || 'var(--channel-color)')
+                    : '#444'
+            })),
             f.div(
                 f('p.tw-title.tt-action-title').with(title),
                 f('p.tt-action-subtitle').with(subtitle),
