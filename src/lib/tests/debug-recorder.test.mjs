@@ -197,3 +197,28 @@ test('checkRecording: a signed file checks out; a changed log, a changed page or
     assert.equal(plain.page && !plain.signed, true);
     assert.equal((await checkRecording('<html>nope</html>')).page, false);
 });
+
+test('describeToast keeps a toast\'s text, links and markup (icon paths shortened); a whisper toast is hidden', async() => {
+    const { describeToast } = await import('../debug-recorder.js');
+    const link = (text, href) => ({ textContent: text, getAttribute: name => ({ href })[name] ?? null });
+    const toast = (text, html, links = []) => ({ textContent: text, outerHTML: html, querySelectorAll: () => links });
+
+    const lost = describeToast(toast(
+        '  12  Your 12-stream streak with zip was lost  ',
+        '<div class="snackbar-item__container"><svg><path d="M5 8.05 10 2"></path></svg>Your streak was lost<a href="/zip">Watch Live</a></div>',
+        [link('Watch Live', '/zip')]
+    ));
+
+    assert.equal(lost.text, '12 Your 12-stream streak with zip was lost');
+    assert.deepEqual(lost.links, [{ text: 'Watch Live', href: '/zip' }]);
+    assert.match(lost.html, /d="…"/);
+    assert.doesNotMatch(lost.html, /M5 8\.05/);
+
+    const whisper = describeToast(toast('zip: secret plans', '<div class="whisper-toast">zip: secret plans</div>', [link('Reply', '/whispers/zip')]));
+
+    assert.doesNotMatch(whisper.text, /secret/);
+    assert.equal(whisper.html, '');
+    assert.equal(whisper.links[0].href, '');
+
+    assert.deepEqual(describeToast(null), { text: '', links: [], html: '' });
+});

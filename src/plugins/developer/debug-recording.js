@@ -7,7 +7,7 @@
  */
 
 import { plugin } from '../../lib/plugins.js';
-import { DebugLog, browserName, buildRecording, describeElement, logLine, maskSetting, mergeHistory, recordingPage, sensitiveTerms, signedText } from '../../lib/debug-recorder.js';
+import { DebugLog, browserName, buildRecording, describeElement, describeToast, logLine, maskSetting, mergeHistory, recordingPage, sensitiveTerms, signedText } from '../../lib/debug-recorder.js';
 
 const STORE_KEY = 'ttv-debug-recording';
 const LOG_LEVELS = ['$log', '$warn', '$error', '$remark', '$notice'];
@@ -180,7 +180,7 @@ function startRecording() {
         pending: [],
         listeners: [],
         logs: {},
-        last: { path: pagePath(), video: '', chat: '', time: -1, stuckSince: null, jobs: {}, queue: null, memory: 0, saved: 0 },
+        last: { path: pagePath(), video: '', chat: '', time: -1, stuckSince: null, jobs: {}, queue: null, memory: 0, saved: 0, toasts: new WeakSet },
     };
 
     // How this page was reached (a reload keeps TTV's reason in the URL and its reports in sessionStorage)
@@ -390,6 +390,17 @@ plugin({
         if(chat != last.chat) {
             log.add('chat', { state: chat });
             last.chat = chat;
+        }
+
+        // Twitch's toasts (snackbars), once each: samples of messages like "streak saved" and "streak lost" in every language
+        for(const message of $.all('.tw-snackbar-message')) {
+            const toast = message.closest('[class*="snackbar-item__container"i]') ?? message;
+
+            if(last.toasts.has(toast))
+                continue;
+
+            last.toasts.add(toast);
+            log.add('toast', describeToast(toast));
         }
 
         // A playing video that doesn't move

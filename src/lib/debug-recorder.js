@@ -223,6 +223,43 @@ export function describeElement(element) {
 }
 
 /**
+ * Text on one line: trimmed, with runs of spaces and line breaks made one space.
+ * @simply oneLine(value:*) → string
+ *
+ * @param  {*} value The text
+ * @return {string}
+ */
+function oneLine(value) {
+    return String(value ?? '').trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * Describes one of Twitch's toasts (a snackbar) for the log: its text, its links and buttons, and its markup (icon paths
+ * shortened), to collect samples of messages such as "streak saved" and "streak lost" in every language. A toast about a
+ * whisper is hidden, as messages are.
+ * @simply describeToast(element:Element?) → { text:string, links:array, html:string }
+ *
+ * @param  {Element} [element] The toast (anything with `textContent`, `outerHTML` and `querySelectorAll`)
+ * @return {{ text: string, links: Array<{ text: string, href: string }>, html: string }}
+ */
+export function describeToast(element) {
+    if(!element)
+        return { text: "", links: [], html: '' };
+
+    const html = String(element.outerHTML ?? '').replace(/\sd="[^"]*"/g, ' d="…"').slice(0, 4_000)
+        , text = oneLine(element.textContent).slice(0, 300)
+        , links = [...(element.querySelectorAll?.('a[href], button') ?? [])]
+            .map(link => ({ text: oneLine(link.getAttribute?.('aria-label') ?? link.textContent).slice(0, 80), href: link.getAttribute?.('href') ?? '' }))
+            .filter(link => link.text.length || link.href.length)
+            .slice(0, 5);
+
+    if(/whisper/i.test(html))
+        return { text: maskText(text), links: links.map(link => ({ text: maskText(link.text), href: '' })), html: '' };
+
+    return { text, links, html };
+}
+
+/**
  * The rolling log: the newest events of the last few minutes, oldest dropped first.
  */
 export class DebugLog {
@@ -429,6 +466,7 @@ tr[data-type=load] td, tr[data-type=unload] td, tr[data-type=respawn] td { font-
             case 'memory': return e.mb + ' MB in use';
             case 'visibility': return esc(e.state);
             case 'chat': return 'chat ' + esc(e.state);
+            case 'toast': return 'toast: "' + masked(e.text) + '"' + (e.links?.length ? ' — ' + e.links.map(link => masked(link.text) + (link.href ? ' (' + esc(link.href) + ')' : '')).join(', ') : '');
             default: return masked(JSON.stringify(e));
         }
     };
