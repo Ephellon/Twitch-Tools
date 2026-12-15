@@ -18889,6 +18889,30 @@ let Initialize = async(START_OVER = false) => {
         }
 
         /**
+         * Describes one of Twitch's toasts (a snackbar) for the log: its text, its links and buttons, and its markup (icon paths
+         * shortened), to collect samples of messages such as "streak saved" and "streak lost" in every language. A toast about a
+         * whisper is hidden, as messages are.
+         * @simply describeToast(element:Element?) → { text:string, links:array, html:string }
+         */
+        function describeToast(element) {
+            if(!element)
+                return { text: "", links: [], html: '' };
+
+            let oneLine = value => String(value ?? '').trim().replace(/\s+/g, ' '),
+                html = String(element.outerHTML ?? '').replace(/\sd="[^"]*"/g, ' d="…"').slice(0, 4_000),
+                text = oneLine(element.textContent).slice(0, 300),
+                links = [...(element.querySelectorAll?.('a[href], button') ?? [])]
+                    .map(link => ({ text: oneLine(link.getAttribute?.('aria-label') ?? link.textContent).slice(0, 80), href: link.getAttribute?.('href') ?? '' }))
+                    .filter(link => link.text.length || link.href.length)
+                    .slice(0, 5);
+
+            if(/whisper/i.test(html))
+                return { text: maskText(text), links: links.map(link => ({ text: maskText(link.text), href: '' })), html: '' };
+
+            return { text, links, html };
+        }
+
+        /**
          * Describes an element for the log: a short path to it, and a label (its name, or its text; hidden when it's a message,
          * empty when it's an input box other than the main chat input).
          * @simply describeElement(element:Element?) → { path:string, label:string }
@@ -19148,6 +19172,7 @@ let Initialize = async(START_OVER = false) => {
                     case 'memory': return e.mb + ' MB in use';
                     case 'visibility': return esc(e.state);
                     case 'chat': return 'chat ' + esc(e.state);
+                    case 'toast': return 'toast: "' + masked(e.text) + '"' + (e.links?.length ? ' — ' + e.links.map(link => masked(link.text) + (link.href ? ' (' + esc(link.href) + ')' : '')).join(', ') : '');
                     default: return masked(JSON.stringify(e));
                 }
             };
@@ -19521,7 +19546,7 @@ let Initialize = async(START_OVER = false) => {
                 pending: [],
                 listeners: [],
                 logs: {},
-                last: { path: pagePath(), video: '', chat: '', time: -1, stuckSince: null, jobs: {}, queue: null, memory: 0, saved: 0 },
+                last: { path: pagePath(), video: '', chat: '', time: -1, stuckSince: null, jobs: {}, queue: null, memory: 0, saved: 0, toasts: new WeakSet },
             };
 
             // How this page was reached (a reload keeps TTV's reason in the URL and its reports in sessionStorage)
@@ -19729,6 +19754,17 @@ let Initialize = async(START_OVER = false) => {
                 if(chat != last.chat) {
                     log.add('chat', { state: chat });
                     last.chat = chat;
+                }
+
+                // Twitch's toasts (snackbars), once each: samples of messages like "streak saved" and "streak lost" in every language
+                for(let message of $.all('.tw-snackbar-message')) {
+                    let toast = message.closest('[class*="snackbar-item__container"i]') ?? message;
+
+                    if(last.toasts.has(toast))
+                        continue;
+
+                    last.toasts.add(toast);
+                    log.add('toast', describeToast(toast));
                 }
 
                 // A playing video that doesn't move

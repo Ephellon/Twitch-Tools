@@ -44,6 +44,7 @@
 ## Release History
 
 ### Version 5.35.\*
+- [`5.35.6.43`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.43) — Debug Recording also notes Twitch's pop-up messages (like "streak saved" or "streak lost"), with their links
 - [`5.35.6.42`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.42) — **Channel Tools**: an icon turns the channel's color when you turn a tool on, and dark gray when you turn it off, right away
 - [`5.35.6.41`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.41) — **Always Redo**: turning it on for a live channel also puts it in Up Next (as a redo) and adds `redo` to the page's address
 - [`5.35.6.40`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.40) — **Channel Tools**: the About panel buttons are grouped and always in this order: Live Reminder, DVR, Always Redo, Max Watchtime; clearer text; the icon is colored when on and faded when off. New **Always Redo** keeps a channel in Up Next after each visit
