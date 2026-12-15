@@ -3,7 +3,7 @@
  * One place for how they look and where they sit:
  * - Always in this order, under a "Channel Tools" heading
  * - The title is the feature's name; the line under it says what's true now (present tense)
- * - The glyph shows the status: the accent color when on, a faded gray when off (see `[tt-action]` in extras.css)
+ * - The glyph shows the status: the channel's own color when on, dark gray when off
  */
 
 /** The buttons' order on the About panel (their `tt-action` names). */
@@ -19,12 +19,23 @@ export function possessive(name) {
 }
 
 /**
- * A button's glyph. Its color comes from the stylesheet, by the button's status.
+ * A glyph's color: the channel's own color when on, dark gray when off. Set as a style (not the `fill` attribute, which
+ * can't read `var()`), and again on every toggle.
+ * @param {boolean} enabled - On or off
+ * @returns {string} A CSS color
+ */
+export function toolColor(enabled) {
+    return (enabled ? (STREAMER?.tint || 'var(--channel-color)') : '#444');
+}
+
+/**
+ * A button's glyph, colored by its status.
  * @param {string} icon - The glyph's name
+ * @param {boolean} enabled - On or off
  * @returns {string} SVG markup
  */
-export function toolGlyph(icon) {
-    return Glyphs.modify(icon, { height: '20px', width: '20px' });
+export function toolGlyph(icon, enabled) {
+    return Glyphs.modify(icon, { height: '20px', width: '20px', style: `fill:${ toolColor(enabled) }` });
 }
 
 /**
@@ -56,7 +67,7 @@ export function makeTool({ action, owner, enabled, title, subtitle, note, icon, 
                 onclick(event);
             },
         }, f.div(
-            f('.tt-action-icon').html(toolGlyph(icon)),
+            f('.tt-action-icon').html(toolGlyph(icon, enabled)),
             f.div(
                 f('p.tw-title.tt-action-title').with(title),
                 f('p.tt-action-subtitle').with(subtitle),
@@ -81,6 +92,7 @@ export function setTool(element, { enabled, subtitle }) {
         return;
 
     tool.setAttribute('enabled', !!enabled);
+    $('.tt-action-icon svg', tool)?.style?.setProperty('fill', toolColor(enabled));
     button?.setAttribute('aria-pressed', !!enabled);
     button?.setAttribute('title', (enabled ? "Click to turn off" : "Click to turn on"));
 

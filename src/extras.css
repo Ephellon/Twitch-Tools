@@ -993,7 +993,7 @@ caption {
     padding-right: 1rem;
 }
 
-/* Channel Tools: the glyph shows the status (the accent color when on, a faded gray when off) */
+/* Channel Tools: the glyph shows the status; its color is set inline (the channel's color when on, dark gray when off), and an off glyph is faded */
 .tt-action-icon {
     color: var(--color-text-alt-2, #adadb8);
     opacity: 0.5;
