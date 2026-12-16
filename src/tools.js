@@ -2495,6 +2495,11 @@ let Initialize = async(START_OVER = false) => {
             if($.defined('[data-test-selector="exit-button"i]'))
                 return true;
 
+            // An offline channel's home page ("Suggested Channels") plays another channel's stream in Twitch's one player, drawn
+            // over its carousel (not inside it): that LIVE pill isn't this channel's (owner: an offline channel read as live)
+            if($.defined('[class*="home-offline-hero"i], [data-a-target="home-offline-carousel"i]') || /--autohost\b/i.test(statusClasses))
+                return false;
+
             // The player's own pill answers first: OFFLINE means the stream ended and LIVE means it's on, whatever the rest of
             // the page still shows
             switch(PlayerStatus()) {
