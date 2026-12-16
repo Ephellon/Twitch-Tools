@@ -44,6 +44,7 @@
 ## Release History
 
 ### Version 5.35.\*
+- [`5.35.6.47`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.47) — Video quality changes without opening the player's menu; when Lurk turns off, your own quality setting comes back for your other tabs
 - [`5.35.6.46`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.46) — Save Your Streaks: chat stays open on your next page after a save (#93); when your streaks can't be read, it lists the channels Twitch warned you about
 - [`5.35.6.45`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.45) — Debug Recording also notes what's in the notification bell, with its links
 - [`5.35.6.44`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.44) — Store cards show again (they broke in 5.35.6.38 when the Game Store Catalog changed how it stores its files)
