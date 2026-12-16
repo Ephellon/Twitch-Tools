@@ -466,6 +466,7 @@ tr[data-type=load] td, tr[data-type=unload] td, tr[data-type=respawn] td { font-
             case 'memory': return e.mb + ' MB in use';
             case 'visibility': return esc(e.state);
             case 'chat': return 'chat ' + esc(e.state);
+            case 'notice': return 'bell: "' + masked(e.text) + '"' + (e.links?.length ? ' — ' + e.links.map(link => masked(link.text) + (link.href ? ' (' + esc(link.href) + ')' : '')).join(', ') : '');
             case 'toast': return 'toast: "' + masked(e.text) + '"' + (e.links?.length ? ' — ' + e.links.map(link => masked(link.text) + (link.href ? ' (' + esc(link.href) + ')' : '')).join(', ') : '');
             default: return masked(JSON.stringify(e));
         }

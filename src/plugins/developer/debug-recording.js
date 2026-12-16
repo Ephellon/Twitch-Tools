@@ -180,7 +180,7 @@ function startRecording() {
         pending: [],
         listeners: [],
         logs: {},
-        last: { path: pagePath(), video: '', chat: '', time: -1, stuckSince: null, jobs: {}, queue: null, memory: 0, saved: 0, toasts: new WeakSet },
+        last: { path: pagePath(), video: '', chat: '', time: -1, stuckSince: null, jobs: {}, queue: null, memory: 0, saved: 0, toasts: new WeakSet, notices: new Set },
     };
 
     // How this page was reached (a reload keeps TTV's reason in the URL and its reports in sessionStorage)
@@ -401,6 +401,26 @@ plugin({
 
             last.toasts.add(toast);
             log.add('toast', describeToast(toast));
+        }
+
+        // Items in Twitch's notification bell (and its pop-ups), once each by their text: reopening the bell draws them again
+        for(const item of $.all('[data-test-selector*="notification"i]')) {
+            // Only the items themselves (not the list around them), and only ones with a link
+            if(item.querySelector('[data-test-selector*="notification"i]') || !item.querySelector('a[href]'))
+                continue;
+
+            const notice = describeToast(item)
+                , key = notice.text;
+
+            if(!key.length || last.notices.has(key))
+                continue;
+
+            // Keep the memory small on a long session
+            if(last.notices.size >= 500)
+                last.notices.clear();
+
+            last.notices.add(key);
+            log.add('notice', notice);
         }
 
         // A playing video that doesn't move
