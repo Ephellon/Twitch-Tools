@@ -44,6 +44,7 @@
 ## Release History
 
 ### Version 5.35.\*
+- [`5.35.6.45`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.45) — Debug Recording also notes what's in the notification bell, with its links
 - [`5.35.6.44`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.44) — Store cards show again (they broke in 5.35.6.38 when the Game Store Catalog changed how it stores its files)
 - [`5.35.6.43`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.43) — Debug Recording also notes Twitch's pop-up messages (like "streak saved" or "streak lost"), with their links
 - [`5.35.6.42`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.42) — **Channel Tools**: an icon turns the channel's color when you turn a tool on, and dark gray when you turn it off, right away
