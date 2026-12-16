@@ -11044,10 +11044,14 @@ let Initialize = async(START_OVER = false) => {
                         })
                         .catch(error => {
                             $warn(error?.message ?? error, '→ Falling back to the old .json catalog shard');
-
-                            // The `.json` shards are Git LFS files (since Dec 11, 2026): raw.githubusercontent.com only serves their
-                            // pointer, so the file itself comes from media.githubusercontent.com (also open to cross-origin requests)
-                            return fetchURL(`${ shard.replace('//raw.githubusercontent.com/', '//media.githubusercontent.com/media/') }.json`).then(r => r.json());
+                            // The `.json` shard from raw.githubusercontent.com; while it's a Git LFS file (Dec 11–13, 2026), raw only serves its pointer,
+                            // so the file itself comes from media.githubusercontent.com (which has nothing for a plain file: 404, no body)
+                            return fetchURL(`${ shard }.json`)
+                                .then(r => r.text())
+                                .then(text => (/^version https:\/\/git-lfs\b/.test(text)
+                                    ? fetchURL(`${ shard.replace('//raw.githubusercontent.com/', '//media.githubusercontent.com/media/') }.json`).then(r => r.json())
+                                    : JSON.parse(text)
+                                ));
                         });
                 }
 
