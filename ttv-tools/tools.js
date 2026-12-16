@@ -13706,6 +13706,82 @@ let Initialize = async(START_OVER = false) => {
         return json?.data ?? {};
     }
 
+    // Where Twitch keeps whether chat (and the side column) was closed; every new page opens that way (#93)
+    const LAYOUT_KEY = 'TwitchCache:Layout';
+
+    /**
+     * Remembers Twitch's chat layout now, for putting it back later: a Twitch page in the save frame can close its chat and
+     * save that, and the next page opened then had chat collapsed (#93). Put back only when the frame changed it.
+     * @simply keepLayout() → function
+     */
+    function keepLayout() {
+        let before;
+
+        try {
+            before = localStorage.getItem(LAYOUT_KEY);
+        } catch(error) {
+            return () => {};
+        }
+
+        return () => {
+            try {
+                let now = localStorage.getItem(LAYOUT_KEY);
+
+                if(nullish(before) || now == before)
+                    return;
+
+                let was = JSON.parse(before)?.resource ?? {},
+                    is = JSON.parse(now ?? '{}')?.resource ?? {};
+
+                if(was.isRightColumnClosedByUserAction === is.isRightColumnClosedByUserAction && was.isSocialColumnClosedByUserAction === is.isSocialColumnClosedByUserAction)
+                    return;
+
+                localStorage.setItem(LAYOUT_KEY, before);
+                $log('[Streak Saver] Put the chat layout back after the save frame closed:', was);
+            } catch(error) {
+                $warn("[Streak Saver] Couldn't put the chat layout back:", error);
+            }
+        };
+    }
+
+    /**
+     * The channels Twitch noted a streak at risk for, in this browser (`watch-streaks.<channel>.watch_streak_suspended_chat_callout_seen`):
+     * newest first, by the last stream it was noted on. The notes only grow and have no dates: a fallback for when the
+     * streak list can't be read, not the list itself.
+     * @simply NotedStreaks(limit:number?) → array<{ name:string, stream:number }>
+     */
+    function NotedStreaks(limit = 10) {
+        let newest = new Map;
+
+        try {
+            for(let index = 0; index < localStorage.length; ++index) {
+                let key = localStorage.key(index),
+                    [, name] = /^watch-streaks\.([^.]+)\.watch_streak_suspended_chat_callout_seen$/i.exec(key ?? '') ?? [];
+
+                if(!name)
+                    continue;
+
+                let streams = [];
+
+                try {
+                    streams = JSON.parse(localStorage.getItem(key) ?? '[]');
+                } catch(error) {
+                    // Unreadable: skip it
+                }
+
+                let stream = Math.max(0, ...[].concat(streams).map(Number).filter(Number.isFinite)),
+                    login = name.toLowerCase();
+
+                if(stream > (newest.get(login) ?? -1))
+                    newest.set(login, stream);
+            }
+        } catch(error) {
+            // Storage is blocked
+        }
+
+        return [...newest].map(([name, stream]) => ({ name, stream })).sort((a, b) => b.stream - a.stream).slice(0, limit);
+    }
+
     const StreakSaver = {
         /**
          * The streaks you can still save, soonest deadline first.
@@ -13824,6 +13900,11 @@ let Initialize = async(START_OVER = false) => {
                 if(panel?.height && box.left < panel.right && box.right > panel.left && box.top < panel.bottom && box.bottom > panel.top)
                     popup.style.top = `${ Math.min(panel.bottom + 8 + box.height / 2, innerHeight - box.height / 2) }px`;
             };
+
+            // Whatever the frame does to chat's layout is undone once it closes (#93)
+            let restoreLayout = keepLayout();
+
+            when.defined(() => (popup.isConnected? null: true), 500).then(restoreLayout);
 
             $.body.append(popup);
 
@@ -13990,7 +14071,16 @@ let Initialize = async(START_OVER = false) => {
         try {
             streaks = await StreakSaver.list();
         } catch(error) {
-            body.replaceChildren(f('p.tt-c-text-alt-2').with(`Couldn't read your streaks (${ error.message ?? error }). Twitch may have changed something; try again later.`));
+            // Twitch's own notes in this browser name the channels whose streaks were at risk: offer them, clearly as a guess
+            let noted = NotedStreaks();
+
+            body.replaceChildren(
+                f('p.tt-c-text-alt-2').with(`Couldn't read your streaks (${ error.message ?? error }). Twitch may have changed something; try again later.`),
+                ...(noted.length? [
+                    f('p.tt-c-text-alt-2', { style: 'margin-top:0.75rem' }).with('Twitch noted a streak at risk on these channels. Newest first; some may be over.'),
+                    ...noted.map(({ name }) => f('p').with(f(`a[href="/${ name }"]`).with(name))),
+                ]: [])
+            );
 
             return;
         }
