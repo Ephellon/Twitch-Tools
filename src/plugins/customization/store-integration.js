@@ -240,8 +240,7 @@ plugin({
              * Fetches one letter shard of a Game Store Catalog store, e.g. `steam/a`. From Dec 15, 2026 the shards are JSON Lines
              * (`.jsonl`, one compact game object per line), so whole-file `.json()` no longer works. Lines are parsed one at a time
              * (blank or broken lines are skipped); the old `.json` array is still read when no `.jsonl` shard is published yet.
-             * The `.json` shards are Git LFS files (since Dec 11, 2026): raw.githubusercontent.com only serves their pointer, so
-             * the file itself comes from media.githubusercontent.com (also open to cross-origin requests)
+             * A `.json` shard stored with Git LFS comes from media.githubusercontent.com (raw only serves its pointer)
              * @param {string} store - The catalog's folder: `steam`, `psn`, `xbox`, `nintendo` or `epic`
              * @param {string} game - The game's name; its first letter picks the shard
              * @returns {Promise<Object[]>} The shard's games
@@ -275,7 +274,21 @@ plugin({
                     .catch(error => {
                         $warn(error?.message ?? error, "→ Falling back to the old .json catalog shard");
 
-                        return fetchURL(`${ shard.replace('//raw.githubusercontent.com/', '//media.githubusercontent.com/media/') }.json`).then(r => r.json());
+                        // The `.json` shard from raw.githubusercontent.com; while it's a Git LFS file (Dec 11–13, 2026), raw only serves its pointer,
+
+                        // so the file itself comes from media.githubusercontent.com (which has nothing for a plain file: 404, no body)
+
+                        return fetchURL(`${ shard }.json`)
+
+                            .then(r => r.text())
+
+                            .then(text => (/^version https:\/\/git-lfs\b/.test(text)
+
+                                ? fetchURL(`${ shard.replace('//raw.githubusercontent.com/', '//media.githubusercontent.com/media/') }.json`).then(r => r.json())
+
+                                : JSON.parse(text)
+
+                            ));
                     });
             }
 
