@@ -14,7 +14,7 @@ import { Chat } from './chat.js';
 import { startWhisperRelay } from './whispers.js';
 import { Recording, installVideoMethods } from './recording.js';
 import { parseCoin } from './currency.js';
-import { GetQuality, SetQuality, GetVolume, SetVolume, GetViewMode, SetViewMode } from './player.js';
+import { GetQuality, SetQuality, RestoreQuality, GetVolume, SetVolume, GetViewMode, SetViewMode } from './player.js';
 import { GetActivity, GetLanguage, ReloadPage } from './page.js';
 import { scoreTagActivity } from './tags.js';
 import { plugin, plugins, run, start } from './plugins.js';
@@ -39,7 +39,7 @@ Object.assign(globalThis, {
     startWhisperRelay,
     Recording,
     parseCoin,
-    GetQuality, SetQuality, GetVolume, SetVolume, GetViewMode, SetViewMode,
+    GetQuality, SetQuality, RestoreQuality, GetVolume, SetVolume, GetViewMode, SetViewMode,
     GetActivity, GetLanguage, ReloadPage,
     scoreTagActivity,
 });

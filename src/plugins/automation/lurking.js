@@ -264,6 +264,10 @@ plugin({
 
             await SetQuality(['auto', 'low'][+enabled])
                 .then(() => {
+                    // Not lurking: the viewer's own quality goes back for the next page and the other tabs
+                    if(!enabled)
+                        RestoreQuality();
+
                     if(parseBool(Settings.away_mode__volume_control))
                         SetVolume([InitialVolume, Settings.away_mode__volume][+enabled]);
 
@@ -340,6 +344,10 @@ plugin({
             // A stream that ended while you watched: switch Lurk, but leave the player's quality menu alone (#63)
             await (offlinePlayer() ? Promise.resolve() : SetQuality([size, 'low'][+enabled]))
                 .then(() => {
+                    // Lurk is off: the viewer's own quality goes back for the next page and the other tabs
+                    if(!enabled)
+                        RestoreQuality();
+
                     if(parseBool(Settings.away_mode__volume_control))
                         SetVolume([InitialVolume, Settings.away_mode__volume][+enabled]);
 

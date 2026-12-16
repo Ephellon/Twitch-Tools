@@ -95,15 +95,136 @@ async function GetQuality() {
     return quality;
 }
 
+/** Where Twitch's player keeps its quality: read when a page loads, and when the video stutters (a pause, then play) */
+const QUALITY_KEY = 'video-quality';
+
+/** The viewer's own quality, kept the first time TTV Tools changes it, so it can be put back (see {@link RestoreQuality}) */
+const OWN_QUALITY_KEY = 'ttv-tools:video-quality';
+
+/**
+ * The player's stored name for a quality: `auto`, `chunked` (Source), or a size like `160p30`/`720p60`; `null` when it
+ * can't be told without the menu.
+ * @param {string} quality - `auto`, `source`, `high`, `low`, or a size (`480p`, `720p60`)
+ * @returns {string?}
+ */
+function storedQuality(quality = '') {
+    const name = String(quality).trim().toLowerCase();
+
+    if(/^auto/.test(name))
+        return 'auto';
+    if(/^(source|high|chunked)/.test(name))
+        return 'chunked';
+    if(/^low/.test(name))
+        return '160p30';
+
+    const [, height, rate] = /^(\d+)p(\d+)?/.exec(name) ?? [];
+
+    // Twitch's menu leaves out "30": "480p" is 480p30, "720p60" is itself
+    return (height ? `${ height }p${ rate ?? 30 }` : null);
+}
+
+/**
+ * Whether the video now plays at the asked quality, by its height (not the menu: Source reads "Auto" there). Source's
+ * height isn't known ahead: it counts once the height goes up.
+ * @param {string} stored - The stored name (from {@link storedQuality})
+ * @param {number} height - The video's height now
+ * @param {number} before - Its height before the change
+ * @returns {boolean}
+ */
+function playsAt(stored, height, before) {
+    if(!(height > 0))
+        return false;
+
+    if(stored == 'auto')
+        return true;
+
+    if(stored == 'chunked')
+        return height > before;
+
+    return height == parseInt(stored);
+}
+
+/**
+ * Changes the quality without the menu: stores it where the player looks, then makes the video stutter (pause, play) so
+ * the player reads it. A paused video just keeps it for when it plays.
+ * @param {string} stored - The stored name (from {@link storedQuality})
+ * @returns {Promise<boolean>} Whether the video plays at it (a paused video counts)
+ */
+async function stutterTo(stored) {
+    const video = $('[data-a-target="video-player"i] video');
+
+    try {
+        // The viewer's own setting, kept once, before TTV Tools first changes it
+        if(nullish(localStorage.getItem(OWN_QUALITY_KEY)))
+            localStorage.setItem(OWN_QUALITY_KEY, localStorage.getItem(QUALITY_KEY) ?? 'null');
+
+        localStorage.setItem(QUALITY_KEY, JSON.stringify({ default: stored }));
+    } catch {
+        return false;
+    }
+
+    if(nullish(video))
+        return false;
+
+    if(video.paused)
+        return true;
+
+    const before = video.videoHeight | 0;
+
+    video.pause();
+    await wait(250);
+    await video.play().catch($ignore);
+
+    // It switches within about a second; give it five
+    for(let tries = 0; tries < 20; ++tries) {
+        await wait(250);
+
+        if(playsAt(stored, video.videoHeight | 0, before))
+            return true;
+    }
+
+    // Source that didn't go up was most likely Source already (an HD stream); anything else falls back to the menu
+    return (stored == 'chunked' && before >= 720);
+}
+
+/**
+ * Puts the viewer's own quality back (what the player had before TTV Tools first changed it), for the next page and the
+ * other tabs. The video plays on as it is until it stutters or reloads.
+ * @simply RestoreQuality() → undefined
+ */
+function RestoreQuality() {
+    try {
+        const own = localStorage.getItem(OWN_QUALITY_KEY);
+
+        if(nullish(own))
+            return;
+
+        if(own == 'null')
+            localStorage.removeItem(QUALITY_KEY);
+        else
+            localStorage.setItem(QUALITY_KEY, own);
+
+        localStorage.removeItem(OWN_QUALITY_KEY);
+    } catch {
+        // Storage is blocked: nothing was changed
+    }
+}
+
 // Change the video quality
     // SetQuality(quality:string?, backup:string?) → Object<{ oldValue:object<{ input:Element, label:Element }>, newValue:object<{ input:Element, label:Element }> }>
 /**
- * Sets the video playback quality to the specified value.
+ * Sets the video playback quality to the specified value: first without the menu (the stored quality, then a stutter), and
+ * only when that doesn't take, by clicking through the player's settings menu.
  * @param {string} [quality='auto'] - The desired quality (e.g., 'auto', 'high', '1080p')
  * @param {string} [backup='source'] - The backup quality to use if the primary is unavailable
  * @returns {Promise<Object>} An object containing the old and new quality values
  */
 async function SetQuality(quality = 'auto', backup = 'source') {
+    const stored = storedQuality(quality);
+
+    if(defined(stored) && await stutterTo(stored))
+        return { oldValue: null, newValue: stored };
+
     const buttons = {
         get settings() {
             return $('[data-a-target*="player"i][data-a-target*="button"i]:is([data-a-target*="option"i], [data-a-target*="setting"i])');
@@ -337,4 +458,4 @@ function SetViewMode(mode = 'default') {
     }
 }
 
-export { GetQuality, SetQuality, GetVolume, SetVolume, GetViewMode, SetViewMode };
+export { GetQuality, SetQuality, RestoreQuality, GetVolume, SetVolume, GetViewMode, SetViewMode };
