@@ -56,7 +56,7 @@ async function stealFromUpNext() {
         return;
 
     const { MaxWatchtimeState = {}, UP_NEXT_OWNER = null } = await Settings.get(['MaxWatchtimeState', 'UP_NEXT_OWNER'])
-        , { MaxWatchtimeStolen = {} } = await Cache.load('MaxWatchtimeStolen')
+        , MaxWatchtimeStolen = (await Cache.load('MaxWatchtimeStolen'))?.MaxWatchtimeStolen ?? {}
         , placed = MaxWatchtimeState?.placed ?? {};
 
     let changed = false;
