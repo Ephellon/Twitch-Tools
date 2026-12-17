@@ -15,6 +15,9 @@ const QUEUE_EVERY = 5;
 // The handler's ticks
 let ticks = 0;
 
+// The page whose visit already started its redo (once per channel page)
+let visited = null;
+
 /** The marked channels as last read: `{ login: display name }`. */
 let marked = {};
 
@@ -151,6 +154,13 @@ plugin({
         const actionPanel = $('.about-section__actions')
             , login = location.pathname.split('/')[1]?.toLowerCase()
             , name = STREAMER?.name ?? login;
+
+        // Visiting a marked channel starts its redo, however the page was opened (a page opened without `redo` in its
+        // address, or from a queued entry that didn't have it yet, never started the loop): once per page, once it's live
+        if(/^\w+$/.test(login ?? '') && !RESERVED_TWITCH_PATHNAMES.test(location.pathname) && visited != location.pathname && (login in marked) && STREAMER?.live) {
+            visited = location.pathname;
+            markPage(login, name, true);
+        }
 
         if(nullish(actionPanel) || !/^\w+$/.test(login ?? '') || RESERVED_TWITCH_PATHNAMES.test(location.pathname))
             return StopWatch.stop('always_redo');
