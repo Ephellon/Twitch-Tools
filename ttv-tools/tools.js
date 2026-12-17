@@ -17916,8 +17916,61 @@ let Initialize = async(START_OVER = false) => {
     // The line under "Max Watchtime": what's true now
     let MaxWatchtimeLine = (name, on) => (on? `Another tab goes to ${ name } when it goes live`: `No tab goes to ${ name } when it goes live`);
 
+    // In the tab that runs Up Next: a marked channel that Max Watchtime has already sent another tab to is taken out of the
+    // queue, so two tabs don't end up on it. Once per placement (`MaxWatchtimeStolen`: channel → the tab it was given), so a
+    // channel added back by hand stays
+    let MAX_WATCHTIME_TICKS = 0;
+
+    let MaxWatchtimeSteal = async() => {
+        if(!UP_NEXT_ALLOW_THIS_TAB || !ALL_FIRST_IN_LINE_JOBS?.length)
+            return;
+
+        let marked = await MaxWatchtimeLoad();
+
+        if(!Object.keys(marked).length)
+            return;
+
+        let { MaxWatchtimeState = {}, UP_NEXT_OWNER = null } = await Settings.get(['MaxWatchtimeState', 'UP_NEXT_OWNER']),
+            MaxWatchtimeStolen = (await Cache.load('MaxWatchtimeStolen'))?.MaxWatchtimeStolen ?? {},
+            placed = MaxWatchtimeState?.placed ?? {},
+            changed = false;
+
+        for(let job of [...ALL_FIRST_IN_LINE_JOBS]) {
+            let name = parseURL(job).pathname?.slice(1)?.split('/')?.[0]?.toLowerCase(),
+                place = placed[name];
+
+            // Marked, given a tab that isn't this one, and not already taken for that tab
+            if(!(name in marked) || nullish(place?.tab) || place.tab == UP_NEXT_OWNER || MaxWatchtimeStolen[name] == place.tab)
+                continue;
+
+            let index = ALL_FIRST_IN_LINE_JOBS.indexOf(job);
+
+            ALL_FIRST_IN_LINE_JOBS.splice(index, 1);
+            MaxWatchtimeStolen[name] = place.tab;
+            changed = true;
+
+            $(`[id^="tt-balloon-job"i][href$="/${ name }"i]`)?.remove();
+            $notice(`[Max Watchtime] Took ${ marked[name] ?? name } out of Up Next: tab #${ place.tab } is on it`);
+
+            // The first job's countdown pointed at it: start the next one's
+            if(!index && defined(ALL_FIRST_IN_LINE_JOBS[0]))
+                REDO_FIRST_IN_LINE_QUEUE(ALL_FIRST_IN_LINE_JOBS[0], { redo: (parseURL(ALL_FIRST_IN_LINE_JOBS[0]).searchParameters?.redo ?? '') });
+        }
+
+        // A channel that's no longer placed is forgotten, so its next stream can be taken again
+        for(let name in MaxWatchtimeStolen)
+            if(nullish(placed[name]))
+                delete MaxWatchtimeStolen[name], changed = true;
+
+        if(changed)
+            Cache.save({ ALL_FIRST_IN_LINE_JOBS, MaxWatchtimeStolen });
+    };
+
     Handlers.max_watchtime = async() => {
         new StopWatch('max_watchtime');
+
+        if(!(MAX_WATCHTIME_TICKS++ % 5))
+            await MaxWatchtimeSteal().catch($warn);
 
         let actionPanel = $('.about-section__actions'),
             login = location.pathname.split('/')[1]?.toLowerCase(),
@@ -18026,7 +18079,9 @@ let Initialize = async(START_OVER = false) => {
      * - A stream that ended (`obit`) isn't re-queued, as with any redo; when the channel goes live again it comes back with `redo`
      */
     let ALWAYS_REDO = {},
-        ALWAYS_REDO_TICKS = 0;
+        ALWAYS_REDO_TICKS = 0,
+        // The page whose visit already started its redo (once per channel page)
+        ALWAYS_REDO_VISITED = null;
 
     let AlwaysRedoLoad = () => new Promise(resolve => {
         Cache.load('AlwaysRedo', ({ AlwaysRedo }) => {
@@ -18123,6 +18178,13 @@ let Initialize = async(START_OVER = false) => {
         let actionPanel = $('.about-section__actions'),
             login = location.pathname.split('/')[1]?.toLowerCase(),
             name = STREAMER?.name ?? login;
+
+        // Visiting a marked channel starts its redo, however the page was opened (a page opened without `redo` in its
+        // address, or from a queued entry that didn't have it yet, never started the loop): once per page, once it's live
+        if(/^\w+$/.test(login ?? '') && !RESERVED_TWITCH_PATHNAMES.test(location.pathname) && ALWAYS_REDO_VISITED != location.pathname && (login in ALWAYS_REDO) && STREAMER?.live) {
+            ALWAYS_REDO_VISITED = location.pathname;
+            AlwaysRedoMarkPage(login, name, true);
+        }
 
         if(nullish(actionPanel) || !/^\w+$/.test(login ?? '') || RESERVED_TWITCH_PATHNAMES.test(location.pathname))
             return StopWatch.stop('always_redo');
