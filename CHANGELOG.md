@@ -44,6 +44,7 @@
 ## Release History
 
 ### Version 5.35.\*
+- [`5.35.6.50`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.50) — Ad-Banners may now use comments...
 - [`5.35.6.49`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.49) — **Always Redo** starts as soon as you open a marked live channel; **Max Watchtime** takes its channel out of **Up Next** (once) when another tab is already on it
 - [`5.35.6.48`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.48) — An offline channel no longer counts as live while its **Suggested Channels** page plays another stream
 - [`5.35.6.47`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.47) — Video quality changes without opening the player's menu; when Lurk turns off, your own quality setting comes back for your other tabs

@@ -16277,8 +16277,11 @@ let Initialize = async(START_OVER = false) => {
             // Hide marked banners first: a rule that fails below must not keep the others from working
             AddCustomCSSBlock('Remove Banner Ads', `[data-${ UNWANTED_BANNER_AD_SELECTOR }="true"i] {display:none!important}`);
 
-            for(const rule of bannerSelectors.split(/[\r\n]+/).filter(line => line.trim().length))
+            filtering: for(const rule of bannerSelectors.split(/[\r\n]+/).filter(line => line.trim().length))
                 try {
+                    if(/^\s*\/[\/\*]/.test(rule))
+                        continue filtering;
+
                     // A CSS selector, then `<` hops: a number (generations up; none means 1) or a selector (`closest`)
                     const [selector, ...hops] = splitHops(rule);
 
