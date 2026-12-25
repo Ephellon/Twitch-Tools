@@ -210,12 +210,13 @@ async function MaxWatchtime(live = []) {
     const tabs = await Container.tabs.query({ url: ['*://www.twitch.tv/*', '*://twitch.tv/*'] });
 
     /**
-     * The channel a tab is on (its address's first part, lowercase), or `''`.
+     * The channel a tab is watching (lowercase), or `''` when the tab is on any other page:
+     * only `/name` counts, so videos, clips, and other channel pages are left alone
      * @simply channelOf(tab:object<Tab>) → string
      */
     const channelOf = tab => {
         try {
-            return new URL(tab.url).pathname.slice(1).split('/')[0].toLowerCase();
+            return (new URL(tab.url).pathname.match(/^\/(\w+)\/?$/)?.[1] ?? '').toLowerCase();
         } catch(error) {
             return '';
         }
