@@ -612,7 +612,7 @@ try {
         }
 
         if(reload)
-            return ReloadPage();
+            return ReloadPage(true, 'A setting that needs a reload changed', true);
 
         for(const job of refresh) {
             RestartJob(job, 'modify');
@@ -858,11 +858,15 @@ try {
 
             case 'UPDATE_STATE':
             case 'report-blank-ad': {
+                const preview = $('.tt-stream-preview')
+                    , fromPreview = (event.source === $('#tt-stream-preview--iframe')?.contentWindow);
+
+                // Only the stream preview's own player may toggle it (other player.twitch.tv frames run player.js too) (#105)
                 if(false
-                    || data.from?.equals?.('player.js')
+                    || (data.from?.equals?.('player.js') && fromPreview)
                     || isFinite(data.params?.duration)
                 )
-                    $('.tt-stream-preview')?.setAttribute('blank-ad', parseBool(data.purple));
+                    preview?.setAttribute('blank-ad', parseBool(data.purple));
             } break;
 
             case 'report-offline-dvr': {
@@ -1127,7 +1131,7 @@ try {
                 text: `Reload page`,
                 icon: 'rerun',
                 shortcut: 'ctrl+r',
-                action: event => top.ReloadPage(),
+                action: event => top.ReloadPage(true, 'Reload page (menu)', true),
             }, {
                 // break
             }, {
@@ -4047,7 +4051,7 @@ if(top == window) {
                     ) {
                         $warn(`The advertisement seems to be stalled... Refreshing page...`);
 
-                        ReloadPage(false);
+                        ReloadPage(false, 'The ad seems stalled');
                     }
                 }
 
@@ -4527,7 +4531,7 @@ if(top == window) {
                             break Reinitialize;
                         }
 
-                        ReloadPage();
+                        ReloadPage(true, 'Re-initializing after leaving the page');
                     }
                 };
 
@@ -5504,7 +5508,7 @@ if(top == window) {
                     wait(5000)
                         .then(() => {
                             if(parseBool(Settings.recover_chat))
-                                return ReloadPage(true);
+                                return ReloadPage(true, 'Recover Chat: the chat connection closed');
                             return TTV_IRC.socket = new WebSocket(TTV_IRC.wsURL);
                         })
                         .then(() => {

@@ -145,18 +145,90 @@ function playsAt(stored, height, before) {
 }
 
 /**
+ * Whether the video has been playing steadily (data ahead, Twitch's button reads "playing", the clock moving for a
+ * second), waiting up to `timeout` for it. A player that just started (a refresh, or Up Next's next channel) is still
+ * running its own play(), and a pause then can leave it paused (#106).
+ * @param {HTMLVideoElement} video
+ * @param {number} [timeout = 10_000] - How long to wait, in milliseconds
+ * @returns {Promise<boolean>}
+ */
+async function playsSteadily(video, timeout = 10_000) {
+    const start = video.currentTime
+        , until = +new Date + timeout;
+
+    while(+new Date < until) {
+        if(video.paused)
+            return false;
+
+        const state = $('button[data-a-player-state]')?.dataset?.aPlayerState;
+
+        if(video.readyState >= 3 && (nullish(state) || state.equals('playing')) && video.currentTime - start >= 1)
+            return true;
+
+        await wait(250);
+    }
+
+    return false;
+}
+
+/**
+ * Plays a video that a stutter left paused. Twitch's player can reload the stream for the new quality and drop the
+ * play() (AbortError); its own play button is the second try (the same path as a viewer's click). Recover Stream reads
+ * that paused button as the viewer's own pause, so it won't do this (#106).
+ * @param {HTMLVideoElement} video
+ * @param {number} [tries = 8] - Tries, half a second apart
+ * @returns {Promise<boolean>} Whether it plays
+ */
+async function resumeAfterStutter(video, tries = 8) {
+    for(let attempt = 0; attempt < tries; ++attempt) {
+        if(!video.paused)
+            return true;
+
+        const error = await video.play().then(() => null, error => error);
+
+        if(nullish(error) && !video.paused)
+            return true;
+
+        if(attempt > 0)
+            $('button[data-a-player-state="paused"i]')?.click();
+
+        await wait(500);
+    }
+
+    return !video.paused;
+}
+
+/**
+ * The quality the player read when the page loaded (its stored name), or `null`
+ * @param {string?} value - The stored value, as read from `localStorage`
+ * @returns {string?}
+ */
+function readStoredQuality(value) {
+    try {
+        return JSON.parse(value ?? 'null')?.default ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Changes the quality without the menu: stores it where the player looks, then makes the video stutter (pause, play) so
- * the player reads it. A paused video just keeps it for when it plays.
+ * the player reads it. A paused video just keeps it for when it plays. Nothing stutters when the player already has
+ * it, or before the video plays steadily (that falls back to the menu); a stutter never leaves the video paused.
  * @param {string} stored - The stored name (from {@link storedQuality})
  * @returns {Promise<boolean>} Whether the video plays at it (a paused video counts)
  */
 async function stutterTo(stored) {
     const video = $('[data-a-target="video-player"i] video');
 
+    let previous;
+
     try {
+        previous = localStorage.getItem(QUALITY_KEY);
+
         // The viewer's own setting, kept once, before TTV Tools first changes it
         if(nullish(localStorage.getItem(OWN_QUALITY_KEY)))
-            localStorage.setItem(OWN_QUALITY_KEY, localStorage.getItem(QUALITY_KEY) ?? 'null');
+            localStorage.setItem(OWN_QUALITY_KEY, previous ?? 'null');
 
         localStorage.setItem(QUALITY_KEY, JSON.stringify({ default: stored }));
     } catch {
@@ -171,13 +243,27 @@ async function stutterTo(stored) {
 
     const before = video.videoHeight | 0;
 
+    // Nothing to change: the player read this quality when the page loaded (Lurking's check on every load, #106)
+    if(readStoredQuality(previous) == stored && (stored == 'auto' || stored == 'chunked' || playsAt(stored, before, 0)))
+        return true;
+
+    // Still starting: leave it be, and let the menu change it (#106)
+    if(!(await playsSteadily(video)))
+        return false;
+
     video.pause();
     await wait(250);
-    await video.play().catch($ignore);
+
+    if(!(await resumeAfterStutter(video)))
+        $warn(`[Quality] The video stayed paused after switching to "${ stored }" (#106)`);
 
     // It switches within about a second; give it five
     for(let tries = 0; tries < 20; ++tries) {
         await wait(250);
+
+        // A reload for the new quality can pause it again
+        if(video.paused)
+            await resumeAfterStutter(video);
 
         if(playsAt(stored, video.videoHeight | 0, before))
             return true;

@@ -193,7 +193,7 @@ plugin({
         }
 
         if(Date.now() - STALLED_SINCE > RELOAD_AFTER)
-            ReloadPage();
+            ReloadPage(true, `Recover Frames: no new frames for ${ ((Date.now() - STALLED_SINCE) / 1000) | 0 }s`);
 
         StopWatch.stop('recover_frames');
     },

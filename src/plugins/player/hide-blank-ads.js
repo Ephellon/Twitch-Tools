@@ -24,8 +24,15 @@ plugin({
      * Runs every tick: Detects blank advertisements by comparing the current video frame against a known blank-ad banner.
      */
     handler: () => {
-        if($.defined('[data-a-target*="ad-countdown"i]'))
-            return window.postMessage({ action: 'report-blank-ad', from: 'player.js', purple: true }, '*');
+        // Twitch's own ad countdown is showing: count it as a blank ad, and remember it so the "ad over" message still goes out
+        if($.defined('[data-a-target*="ad-countdown"i]')) {
+            if(BLANK_AD_PRESENCE)
+                return;
+            BLANK_AD_PRESENCE = true;
+
+            // player.js runs inside the player.twitch.tv frame; tools.js listens on `top` (#105)
+            return top.postMessage({ action: 'report-blank-ad', from: 'player.js', purple: true }, '*');
+        }
 
         const video = $('video');
 
@@ -54,7 +61,7 @@ plugin({
 
                 // $warn(`The Purple banner of death!`, { isBlankAd, matchPercentage, analysisTime });
 
-                window.postMessage({ action: 'report-blank-ad', from: 'player.js', purple: isBlankAd }, '*');
+                top.postMessage({ action: 'report-blank-ad', from: 'player.js', purple: isBlankAd }, '*');
             });
     },
 });

@@ -145,6 +145,10 @@ plugin({
                 if(defined(STARTED_TIMERS.WARNING))
                     return /* There is already a warning pending */;
 
+                // No "Coming up next" for the channel already open (#107)
+                if(ARRIVED_BY_HAND(FIRST_IN_LINE_HREF))
+                    return;
+
                 STARTED_TIMERS.WARNING = true;
 
                 $log("Heading to stream in", toTimeString(timeRemaining), FIRST_IN_LINE_HREF, new Date);
@@ -187,8 +191,12 @@ plugin({
 
                         Cache.save({ ALL_FIRST_IN_LINE_JOBS, FIRST_IN_LINE_DUE_DATE }, () => {
                             if(action) {
-                                // The user clicked "OK" (the channel just taken off the queue, not whatever is next)
-                                goto(parseURL(removed).addSearch({ tool: 'first-in-line--ok' }).href)
+                                // The user clicked "OK" (the channel just taken off the queue, not whatever is next).
+                                // It's already off the queue; the page it names may already be open (#107)
+                                if(IS_OPEN_HERE(removed))
+                                    return $log("Already on the Up Next channel (confirmation)", removed);
+
+                                goto(parseURL(removed).addSearch({ tool: 'first-in-line--ok' }).href);
                             } else {
                                 // The user clicked "Skip": it's already off the queue; drop its row
                                 $log("Canceled First in Line event", removed);
@@ -275,6 +283,10 @@ plugin({
 
                 /* After above is `false` */
 
+                // The channel is already open: nothing to go to (#107)
+                if(ARRIVED_BY_HAND(FIRST_IN_LINE_HREF))
+                    return;
+
                 Cache.save({ FIRST_IN_LINE_DUE_DATE: FIRST_IN_LINE_DUE_DATE = NEW_DUE_DATE(), ALL_FIRST_IN_LINE_JOBS: ALL_FIRST_IN_LINE_JOBS = ALL_FIRST_IN_LINE_JOBS.filter(url => parseURL(url).pathname.toLowerCase() != parseURL(FIRST_IN_LINE_HREF).pathname.toLowerCase()) }, (href = parseURL(channel?.href ?? FIRST_IN_LINE_HREF).addSearch({ ...(parseURL(FIRST_IN_LINE_HREF).searchParameters ?? {}) }).href) => {
                     $log("Heading to stream now [Job Interval]", href);
 
@@ -349,6 +361,54 @@ plugin({
             Cache.save({ ALL_FIRST_IN_LINE_JOBS });
 
             $warn(`[Up Next] Removed "${ here }" from the front of the queue: it's the channel Up Next just opened`);
+
+            return true;
+        };
+
+        /**
+         * Whether a job's channel is the page already open in this tab (its live page, not its videos or clips).
+         * @param {string} href - The job's address
+         * @returns {boolean}
+         */
+        top.IS_OPEN_HERE =
+        function IS_OPEN_HERE(href) {
+            const [, here] = (parseURL(location).pathname ?? '').match(/^\/([^/]+)\/?$/) ?? []
+                , there = parseURL(String(href ?? '')).pathname?.slice(1)?.split('/')?.[0];
+
+            return !!(here?.length && there?.length && here.equals(there));
+        };
+
+        /**
+         * The job's channel is already open (the viewer went there by hand): drops it and starts the next channel's
+         * countdown, as if Up Next had brought the tab here. Going there anyway reloaded the page it was on (#107).
+         * @param {string} [href = FIRST_IN_LINE_HREF] - The job's address
+         * @returns {boolean} Whether it was dropped
+         */
+        top.ARRIVED_BY_HAND =
+        function ARRIVED_BY_HAND(href = FIRST_IN_LINE_HREF) {
+            if(!IS_OPEN_HERE(href))
+                return false;
+
+            const name = parseURL(href).pathname.slice(1).split('/')[0];
+
+            [FIRST_IN_LINE_JOB, FIRST_IN_LINE_WARNING_JOB, FIRST_IN_LINE_WARNING_TEXT_UPDATE].forEach(clearInterval);
+
+            ALL_FIRST_IN_LINE_JOBS = ALL_FIRST_IN_LINE_JOBS.filter(job => !parseURL(job).pathname?.slice(1)?.split('/')?.[0]?.equals(name));
+            FIRST_IN_LINE_HREF = void null;
+            FIRST_IN_LINE_DUE_DATE = NEW_DUE_DATE(CHANNEL_WAIT());
+
+            const [next] = ALL_FIRST_IN_LINE_JOBS
+                , balloonChild = $(`[id^="tt-balloon-job"i][href$="/${ name }"i]`);
+
+            clearInterval(balloonChild?.getAttribute('animationID') || -1);
+            balloonChild?.remove();
+
+            $warn(`[Up Next] "${ name }" is already open: removed it from the queue instead of reloading the page`);
+
+            Cache.save({ ALL_FIRST_IN_LINE_JOBS, FIRST_IN_LINE_DUE_DATE }, () => {
+                if(defined(next))
+                    REDO_FIRST_IN_LINE_QUEUE(next, { redo: (parseURL(next).searchParameters?.redo ?? '') });
+            });
 
             return true;
         };
@@ -1688,6 +1748,10 @@ plugin({
                                                 wait(5000, [container, intervalID]).then(([container, intervalID]) => {
                                                     $log("Mitigation event for [Job Listings]", { ALL_FIRST_IN_LINE_JOBS, FIRST_IN_LINE_DUE_DATE, FIRST_IN_LINE_HREF }, new Date);
                                                     // Mitigate 0 time bug?
+
+                                                    // The channel is already open: nothing to go to (#107)
+                                                    if(ARRIVED_BY_HAND(FIRST_IN_LINE_HREF))
+                                                        return clearInterval(intervalID);
 
                                                     Cache.save({ ALL_FIRST_IN_LINE_JOBS: ALL_FIRST_IN_LINE_JOBS.filter(href => parseURL(href).pathname.unlike(parseURL(FIRST_IN_LINE_HREF).pathname)), FIRST_IN_LINE_DUE_DATE: FIRST_IN_LINE_DUE_DATE = NEW_DUE_DATE() }, () => {
                                                         $warn(`Timer overdue [animation:first-in-line-balloon--initializer] » ${ FIRST_IN_LINE_HREF }`);

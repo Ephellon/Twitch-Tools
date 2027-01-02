@@ -48,7 +48,7 @@ plugin({
         if(/content.*unavailable/i.test(message) && defined(next))
             goto(parseURL(next.href).addSearch({ tool: 'page-recovery--content-unavailable' }).href);
         else
-            ReloadPage();
+            ReloadPage(true, `Recover Pages: the page shows an error (${ message?.trim()?.slice(0, 80) })`);
 
         StopWatch.stop('recover_pages');
     },
@@ -90,7 +90,7 @@ plugin({
                 RECOVER_PAGE_FROM_LAG__WARNINGS = Infinity;
 
             if(RECOVER_PAGE_FROM_LAG__WARNINGS > 2)
-                ReloadPage();
+                ReloadPage(true, `Recover Pages: the page lagged (${ span }ms between checks)`);
 
             RECOVER_PAGE_FROM_LAG__EXACT = now;
         }, Timers.recover_pages);
