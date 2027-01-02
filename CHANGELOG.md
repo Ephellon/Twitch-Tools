@@ -44,6 +44,7 @@
 ## Release History
 
 ### Version 5.35.\*
+- [`5.35.6.52`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.52) — **Hide Blank Ads** works again; **Lurking** no longer leaves the player paused when it changes quality; **Up Next** no longer reloads a channel that is already open; automatic reloads stop after 3 on one page in 5 minutes, and each one logs why
 - [`5.35.6.51`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.51) — **Max Watchtime** no longer takes a tab that is on a video, **Videos** list, or other channel page
 - [`5.35.6.50`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.50) — Ad-Banners may now use comments...
 - [`5.35.6.49`](https://github.com/Ephellon/Twitch-Tools/releases/tag/5.35.6.49) — **Always Redo** starts as soon as you open a marked live channel; **Max Watchtime** takes its channel out of **Up Next** (once) when another tab is already on it

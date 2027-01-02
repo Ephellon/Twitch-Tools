@@ -173,8 +173,15 @@ let Player__Initialize = async(START_OVER = false) => {
     let BLANK_AD_PRESENCE = false;
 
     Handlers.hide_blank_ads = () => {
-        if($.defined('[data-a-target*="ad-countdown"i]'))
-            return window.postMessage({ action: 'report-blank-ad', from: 'player.js', purple: true }, '*');
+        // Twitch's own ad countdown is showing: count it as a blank ad, and remember it so the "ad over" message still goes out
+        if($.defined('[data-a-target*="ad-countdown"i]')) {
+            if(BLANK_AD_PRESENCE)
+                return;
+            BLANK_AD_PRESENCE = true;
+
+            // player.js runs inside the player.twitch.tv frame; tools.js listens on `top`
+            return top.postMessage({ action: 'report-blank-ad', from: 'player.js', purple: true }, '*');
+        }
 
         let video = $('video');
 
@@ -203,7 +210,7 @@ let Player__Initialize = async(START_OVER = false) => {
 
                 // $warn(`The Purple banner of death!`, { isBlankAd, matchPercentage, analysisTime });
 
-                window.postMessage({ action: 'report-blank-ad', from: 'player.js', purple: isBlankAd }, '*');
+                top.postMessage({ action: 'report-blank-ad', from: 'player.js', purple: isBlankAd }, '*');
             });
     };
     Timers.hide_blank_ads = 500;

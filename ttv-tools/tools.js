@@ -2384,18 +2384,90 @@ function playsAt(stored, height, before) {
 }
 
 /**
+ * Whether the video has been playing steadily (data ahead, Twitch's button reads "playing", the clock moving for a
+ * second), waiting up to `timeout` for it. A player that just started (a refresh, or Up Next's next channel) is still
+ * running its own play(), and a pause then can leave it paused (#106).
+ * @param {HTMLVideoElement} video
+ * @param {number} [timeout = 10_000] - How long to wait, in milliseconds
+ * @returns {Promise<boolean>}
+ */
+async function playsSteadily(video, timeout = 10_000) {
+    const start = video.currentTime,
+        until = +new Date + timeout;
+
+    while(+new Date < until) {
+        if(video.paused)
+            return false;
+
+        let state = $('button[data-a-player-state]')?.dataset?.aPlayerState;
+
+        if(video.readyState >= 3 && (nullish(state) || state.equals('playing')) && video.currentTime - start >= 1)
+            return true;
+
+        await wait(250);
+    }
+
+    return false;
+}
+
+/**
+ * Plays a video that a stutter left paused. Twitch's player can reload the stream for the new quality and drop the
+ * play() (AbortError); its own play button is the second try (the same path as a viewer's click). Recover Stream reads
+ * that paused button as the viewer's own pause, so it won't do this (#106).
+ * @param {HTMLVideoElement} video
+ * @param {number} [tries = 8] - Tries, half a second apart
+ * @returns {Promise<boolean>} Whether it plays
+ */
+async function resumeAfterStutter(video, tries = 8) {
+    for(let attempt = 0; attempt < tries; ++attempt) {
+        if(!video.paused)
+            return true;
+
+        let error = await video.play().then(() => null, error => error);
+
+        if(nullish(error) && !video.paused)
+            return true;
+
+        if(attempt > 0)
+            $('button[data-a-player-state="paused"i]')?.click();
+
+        await wait(500);
+    }
+
+    return !video.paused;
+}
+
+/**
+ * The quality the player read when the page loaded (its stored name), or `null`
+ * @param {string?} value - The stored value, as read from `localStorage`
+ * @returns {string?}
+ */
+function readStoredQuality(value) {
+    try {
+        return JSON.parse(value ?? 'null')?.default ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Changes the quality without the menu: stores it where the player looks, then makes the video stutter (pause, play) so
- * the player reads it. A paused video just keeps it for when it plays.
+ * the player reads it. A paused video just keeps it for when it plays. Nothing stutters when the player already has
+ * it, or before the video plays steadily (that falls back to the menu); a stutter never leaves the video paused.
  * @param {string} stored - The stored name (from {@link storedQuality})
  * @returns {Promise<boolean>} Whether the video plays at it (a paused video counts)
  */
 async function stutterTo(stored) {
     const video = $('[data-a-target="video-player"i] video');
 
+    let previous = null;
+
     try {
+        previous = localStorage.getItem(QUALITY_KEY);
+
         // The viewer's own setting, kept once, before TTV Tools first changes it
         if(nullish(localStorage.getItem(OWN_QUALITY_KEY)))
-            localStorage.setItem(OWN_QUALITY_KEY, localStorage.getItem(QUALITY_KEY) ?? 'null');
+            localStorage.setItem(OWN_QUALITY_KEY, previous ?? 'null');
 
         localStorage.setItem(QUALITY_KEY, JSON.stringify({ default: stored }));
     } catch {
@@ -2410,13 +2482,27 @@ async function stutterTo(stored) {
 
     const before = video.videoHeight | 0;
 
+    // Nothing to change: the player read this quality when the page loaded (Lurking's check on every load, #106)
+    if(readStoredQuality(previous) == stored && (stored == 'auto' || stored == 'chunked' || playsAt(stored, before, 0)))
+        return true;
+
+    // Still starting: leave it be, and let the menu change it (#106)
+    if(!(await playsSteadily(video)))
+        return false;
+
     video.pause();
     await wait(250);
-    await video.play().catch($ignore);
+
+    if(!(await resumeAfterStutter(video)))
+        $warn(`[Quality] The video stayed paused after switching to "${ stored }" (#106)`);
 
     // It switches within about a second; give it five
     for(let tries = 0; tries < 20; ++tries) {
         await wait(250);
+
+        // A reload for the new quality can pause it again
+        if(video.paused)
+            await resumeAfterStutter(video);
 
         if(playsAt(stored, video.videoHeight | 0, before))
             return true;
@@ -2721,10 +2807,15 @@ async function GetLanguage() {
 }
 
 /**
- * Reloads the webpage
- * @simply ReloadPage(onlineOnly:boolean?) → undefined
+ * Reloads the webpage. Automatic reloads (the recovery features) stop once they loop: after 3 of them on the same page
+ * within 5 minutes, it logs why and stays put (#108)
+ * @simply ReloadPage(onlineOnly:boolean?, reason:string?, manual:boolean?) → undefined
+ *
+ * @param  {boolean} [onlineOnly = true]    Only reload with a working connection
+ * @param  {string} [reason = "unknown"]    Why, for the log (and the Debug Recording)
+ * @param  {boolean} [manual = false]       The viewer asked for it (the menu, a setting): never held back
  */
-async function ReloadPage(onlineOnly = true) {
+async function ReloadPage(onlineOnly = true, reason = 'unknown', manual = false) {
     // Navigaotr is offline, do not reload
     if(true
         && onlineOnly
@@ -2741,17 +2832,52 @@ async function ReloadPage(onlineOnly = true) {
 
             document.addEventListener('visibilitychange', () => {
                 ReloadPage.deferred = false;
-                ReloadPage(onlineOnly);
+                ReloadPage(onlineOnly, reason, manual);
             }, { once: true });
         }
 
         return;
     }
 
+    // A recovery that fires again on every load (a slow network, a player that won't start) reloaded the page over and
+    // over; a hidden tab skips those checks, so only the background stopped it (#108)
+    if(!manual) {
+        let key = 'tt-self-reloads',
+            now = +new Date,
+            path = location.pathname.toLowerCase(),
+            recent = [];
+
+        try {
+            recent = (JSON.parse(sessionStorage.getItem(key) ?? '[]') ?? [])
+                .filter(entry => entry?.path == path && now - entry.at < ReloadPage.WINDOW);
+        } catch(error) {
+            recent = [];
+        }
+
+        if(recent.length >= ReloadPage.LIMIT) {
+            if(!ReloadPage.held)
+                $warn(`[Reload] Not reloading: this page already reloaded itself ${ recent.length } times in ${ toTimeString(ReloadPage.WINDOW) } (${ recent.map(entry => entry.reason).join(' · ') }). This time: ${ reason }`);
+
+            return ReloadPage.held = true;
+        }
+
+        try {
+            sessionStorage.setItem(key, JSON.stringify([...recent, { at: now, path, reason }]));
+        } catch(error) {
+            /* Storage is full or blocked: reload as before */
+        }
+    }
+
+    $warn(`[Reload] Reloading the page: ${ reason }`);
+
     await top.beforeleaving?.(new CustomEvent('locationchange', { from: location.pathname, to: location.pathname, persisted: document.readyState.unlike('unloading') }));
 
     location.reload();
 }
+
+// The loop guard: at most 3 automatic reloads of one page in 5 minutes (#108)
+ReloadPage.LIMIT = 3;
+ReloadPage.WINDOW = 5 * 60_000;
 
 // Import the glyphs
 let { Glyphs } = top;
@@ -3198,7 +3324,7 @@ try {
         }
 
         if(reload)
-            return ReloadPage();
+            return ReloadPage(true, 'A setting that needs a reload changed', true);
 
         for(let job of refresh) {
             RestartJob(job, 'modify');
@@ -3441,11 +3567,15 @@ try {
 
             case 'UPDATE_STATE':
             case 'report-blank-ad': {
+                let preview = $('.tt-stream-preview'),
+                    fromPreview = (event.source === $('#tt-stream-preview--iframe')?.contentWindow);
+
+                // Only the stream preview's own player may toggle it (other player.twitch.tv frames run player.js too)
                 if(false
-                    || data.from?.equals?.('player.js')
+                    || (data.from?.equals?.('player.js') && fromPreview)
                     || isFinite(data.params?.duration)
                 )
-                    $('.tt-stream-preview')?.setAttribute('blank-ad', parseBool(data.purple));
+                    preview?.setAttribute('blank-ad', parseBool(data.purple));
             } break;
 
             case 'report-offline-dvr': {
@@ -3704,7 +3834,7 @@ try {
                 text: `Reload page`,
                 icon: 'rerun',
                 shortcut: 'ctrl+r',
-                action: event => top.ReloadPage(),
+                action: event => top.ReloadPage(true, 'Reload page (menu)', true),
             },{
                 // break
             },{
@@ -8351,6 +8481,10 @@ let Initialize = async(START_OVER = false) => {
             if(defined(STARTED_TIMERS.WARNING))
                 return /* There is already a warning pending */;
 
+            // No "Coming up next" for the channel already open (#107)
+            if(ARRIVED_BY_HAND(FIRST_IN_LINE_HREF))
+                return;
+
             STARTED_TIMERS.WARNING = true;
 
             $log('Heading to stream in', toTimeString(timeRemaining), FIRST_IN_LINE_HREF, new Date);
@@ -8393,7 +8527,11 @@ let Initialize = async(START_OVER = false) => {
 
                     Cache.save({ ALL_FIRST_IN_LINE_JOBS, FIRST_IN_LINE_DUE_DATE }, () => {
                         if(action) {
-                            // The user clicked "OK" (the channel just taken off the queue, not whatever is next)
+                            // The user clicked "OK" (the channel just taken off the queue, not whatever is next).
+                            // It's already off the queue; the page it names may already be open (#107)
+                            if(IS_OPEN_HERE(removed))
+                                return $log('Already on the Up Next channel (confirmation)', removed);
+
                             goto(parseURL(removed).addSearch({ tool: 'first-in-line--ok' }).href);
                         } else {
                             // The user clicked "Skip": it's already off the queue; drop its row
@@ -8481,6 +8619,10 @@ let Initialize = async(START_OVER = false) => {
 
             /* After above is `false` */
 
+            // The channel is already open: nothing to go to (#107)
+            if(ARRIVED_BY_HAND(FIRST_IN_LINE_HREF))
+                return;
+
             Cache.save({ FIRST_IN_LINE_DUE_DATE: FIRST_IN_LINE_DUE_DATE = NEW_DUE_DATE(), ALL_FIRST_IN_LINE_JOBS: ALL_FIRST_IN_LINE_JOBS = ALL_FIRST_IN_LINE_JOBS.filter(url => parseURL(url).pathname.toLowerCase() != parseURL(FIRST_IN_LINE_HREF).pathname.toLowerCase()) }, (href = parseURL(channel?.href ?? FIRST_IN_LINE_HREF).addSearch({ ...(parseURL(FIRST_IN_LINE_HREF).searchParameters ?? {}) }).href) => {
                 $log('Heading to stream now [Job Interval]', href);
 
@@ -8533,6 +8675,46 @@ let Initialize = async(START_OVER = false) => {
     top.CHANNEL_WAIT =
     function CHANNEL_WAIT() {
         return (FIRST_IN_LINE_BOOST? 5.5 * 60_000: FIRST_IN_LINE_WAIT_TIME * 60_000);
+    };
+
+    // Whether a job's channel is the page already open in this tab (its live page, not its videos or clips)
+    top.IS_OPEN_HERE =
+    function IS_OPEN_HERE(href) {
+        let [, here] = (parseURL(location).pathname ?? '').match(/^\/([^\/]+)\/?$/) ?? [],
+            there = parseURL(String(href ?? '')).pathname?.slice(1)?.split('/')?.[0];
+
+        return !!(here?.length && there?.length && here.equals(there));
+    };
+
+    // The job's channel is already open (the viewer went there by hand): drop it and start the next channel's countdown,
+    // as if Up Next had brought the tab here. Going there anyway reloaded the page it was on (#107)
+    top.ARRIVED_BY_HAND =
+    function ARRIVED_BY_HAND(href = FIRST_IN_LINE_HREF) {
+        if(!IS_OPEN_HERE(href))
+            return false;
+
+        let name = parseURL(href).pathname.slice(1).split('/')[0];
+
+        [FIRST_IN_LINE_JOB, FIRST_IN_LINE_WARNING_JOB, FIRST_IN_LINE_WARNING_TEXT_UPDATE].forEach(clearInterval);
+
+        ALL_FIRST_IN_LINE_JOBS = ALL_FIRST_IN_LINE_JOBS.filter(job => !parseURL(job).pathname?.slice(1)?.split('/')?.[0]?.equals(name));
+        FIRST_IN_LINE_HREF = undefined;
+        FIRST_IN_LINE_DUE_DATE = NEW_DUE_DATE(CHANNEL_WAIT());
+
+        let [next] = ALL_FIRST_IN_LINE_JOBS,
+            balloonChild = $(`[id^="tt-balloon-job"i][href$="/${ name }"i]`);
+
+        clearInterval(balloonChild?.getAttribute('animationID') || -1);
+        balloonChild?.remove();
+
+        $warn(`[Up Next] "${ name }" is already open: removed it from the queue instead of reloading the page`);
+
+        Cache.save({ ALL_FIRST_IN_LINE_JOBS, FIRST_IN_LINE_DUE_DATE }, () => {
+            if(defined(next))
+                REDO_FIRST_IN_LINE_QUEUE(next, { redo: (parseURL(next).searchParameters?.redo ?? "") });
+        });
+
+        return true;
     };
 
     // Up Next brought this tab here, but a channel pushed while the last page was leaving saved the old queue last, so
@@ -9886,6 +10068,10 @@ let Initialize = async(START_OVER = false) => {
                                         wait(5000, [container, intervalID]).then(([container, intervalID]) => {
                                             $log('Mitigation event for [Job Listings]', { ALL_FIRST_IN_LINE_JOBS, FIRST_IN_LINE_DUE_DATE, FIRST_IN_LINE_HREF }, new Date);
                                             // Mitigate 0 time bug?
+
+                                            // The channel is already open: nothing to go to (#107)
+                                            if(ARRIVED_BY_HAND(FIRST_IN_LINE_HREF))
+                                                return clearInterval(intervalID);
 
                                             Cache.save({ ALL_FIRST_IN_LINE_JOBS: ALL_FIRST_IN_LINE_JOBS.filter(href => parseURL(href).pathname.unlike(parseURL(FIRST_IN_LINE_HREF).pathname)), FIRST_IN_LINE_DUE_DATE: FIRST_IN_LINE_DUE_DATE = NEW_DUE_DATE() }, () => {
                                                 $warn(`Timer overdue [animation:first-in-line-balloon--initializer] » ${ FIRST_IN_LINE_HREF }`)
@@ -18439,7 +18625,7 @@ let Initialize = async(START_OVER = false) => {
         }
 
         if(Date.now() - STALLED_SINCE > RELOAD_AFTER)
-            ReloadPage();
+            ReloadPage(true, `Recover Frames: no new frames for ${ ((Date.now() - STALLED_SINCE) / 1000) | 0 }s`);
 
         StopWatch.stop('recover_frames');
     };
@@ -18723,7 +18909,7 @@ let Initialize = async(START_OVER = false) => {
         if(/content.*unavailable/i.test(message) && defined(next))
             goto(parseURL(next.href).addSearch({ tool: 'page-recovery--content-unavailable' }).href);
         else
-            ReloadPage();
+            ReloadPage(true, `Recover Pages: the page shows an error (${ message?.trim()?.slice(0, 80) })`);
 
         StopWatch.stop('recover_pages');
     };
@@ -18763,7 +18949,7 @@ let Initialize = async(START_OVER = false) => {
                 RECOVER_PAGE_FROM_LAG__WARNINGS = Infinity;
 
             if(RECOVER_PAGE_FROM_LAG__WARNINGS > 2)
-                ReloadPage();
+                ReloadPage(true, `Recover Pages: the page lagged (${ span }ms between checks)`);
 
             RECOVER_PAGE_FROM_LAG__EXACT = now;
         }, Timers.recover_pages);
@@ -20524,7 +20710,7 @@ if(top == window) {
                 ) {
                     $warn(`The advertisement seems to be stalled... Refreshing page...`);
 
-                    ReloadPage(false);
+                    ReloadPage(false, 'The ad seems stalled');
                 }
             }
 
@@ -21010,7 +21196,7 @@ if(top == window) {
                         break Reinitialize;
                     }
 
-                    ReloadPage();
+                    ReloadPage(true, 'Re-initializing after leaving the page');
                 }
             };
 
@@ -22001,7 +22187,7 @@ if(top == window) {
                     wait(5000)
                         .then(() => {
                             if(parseBool(Settings.recover_chat))
-                                return ReloadPage(true);
+                                return ReloadPage(true, 'Recover Chat: the chat connection closed');
                             return TTV_IRC.socket = new WebSocket(TTV_IRC.wsURL_chat);
                         })
                         .then(() => {
